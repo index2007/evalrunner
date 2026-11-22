@@ -6,6 +6,7 @@ __pycache__/
 
 # 本地解释器（154 MB，不入库）
 tools/
+.idea/
 
 # 运行产物
 runs/
