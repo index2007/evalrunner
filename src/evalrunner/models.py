@@ -129,6 +129,8 @@ class RunRecord(BaseModel):
     temperature: float
     prompt_version: str
     scorer_versions: dict[str, str] = Field(default_factory=dict)
+    # 口径旋钮（阈值、关键词先判开关等）。不记下来，两个 run 的分数就不可比。
+    scorer_params: dict[str, dict[str, Any]] = Field(default_factory=dict)
     provenance_sources: dict[str, str] = Field(default_factory=dict)
     n_cases: int = 0
     n_errors: int = 0

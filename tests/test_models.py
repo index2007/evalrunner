@@ -114,6 +114,7 @@ RUN = {
     "temperature": 0.0,
     "prompt_version": "p7f3a91c2e8b4",
     "scorer_versions": {"keyword_hit": "v1"},
+    "scorer_params": {"semantic_sim": {"threshold": 0.7}, "llm_judge": {"keyword_first": True}},
     "provenance_sources": {"git_sha": "measured", "temperature": "declared"},
     "n_cases": 50,
     "n_errors": 0,
@@ -125,6 +126,7 @@ RUN = {
 def test_runrecord_roundtrip():
     record = _roundtrip(RunRecord, RUN)
     assert record.provenance_sources["temperature"] == "declared"
+    assert record.scorer_params["semantic_sim"]["threshold"] == 0.7
 
 
 @pytest.mark.parametrize("field", ["git_sha", "dataset_hash", "model", "prompt_version"])

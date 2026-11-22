@@ -23,4 +23,6 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 # 沙箱不允许访问系统 Temp；pytest 自带 tmp_path 会用 0o700 建目录，在 Windows 上变成
 # "只有 owner 可访问"，沙箱 token 不是 owner 就 WinError 5。所以用 conftest 的 tmp_dir。
-addopts = ["-p", "no:cacheprovider"]
+# live 标记的测试打真实 API，默认跳过（pytest -m live 才跑）。
+addopts = ["-p", "no:cacheprovider", "-m", "not live"]
+markers = ["live: 命中真实 embedding / judge API，用 -m live 手动跑"]

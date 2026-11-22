@@ -2,7 +2,7 @@
 
 轻量级 LLM 评测/回归工具：JSONL 用例 → 多 scorer 打分 → SQLite 落库 → 与基线 diff 出退化清单。
 
-**状态：D1 契约层完成；D2 进行中（文本标准化已落地，51 条测试全绿）。**
+**状态：D1 契约层 + D2 三个 scorer 完成（118 条离线测试 + 3 条真实 API 冒烟全绿）。下一站 D3 Runner + SQLite。**
 
 首个被测对象（SUT）是 `oncall-copilot`（只读，通过 HTTP 或结果文件交互，不共享代码与 venv）。
 
@@ -31,19 +31,35 @@
   --out datasets/oncall_cases.jsonl `
   --ids datasets/case_ids.txt
 
-# 测试
+# 测试（默认不联网、不花钱）
 .\.venv\Scripts\python.exe -m pytest -q
+
+# 真实 API 冒烟（会打 embedding 与 judge，各 1–2 次调用）
+.\.venv\Scripts\python.exe -m pytest -m live -q
 ```
+
+## 三个 scorer 的口径（改了就升 version）
+
+| scorer | value | passed | 不看模型的路径 |
+|---|---|---|---|
+| `keyword_hit` | 命中比例 | 任意命中（与 oncall 同口径） | 全部 |
+| `semantic_sim` | 最大余弦（原值落 `detail.cos_raw`） | cos ≥ 0.70 | 全部（远程 embed） |
+| `llm_judge` | correct 1.0 / partial 0.5 / wrong 0.0 | verdict == correct | 关键词命中即判过，标 `keyword_prejudged=True` |
+
+judge 缓存 key = `sha256(model | prompt_version | scorer_version | gold | candidate)`；`prompt_version` 由提示词模板正文算出，改一个字缓存自动失效。embedding 缓存 key = `sha256(model | text)`，命中是可复现的前提——远程 embedding 同文本两次调用仍有约 0.0023 的逐维漂移。
 
 ## 目录
 
 ```
-docs/      四份文档（三份交接 + D1 契约）
+docs/      四份文档（三份交接 + D1 契约，含 D2 结果）
 datasets/  oncall_cases_raw.jsonl（原始，只读）
            oncall_cases.jsonl（EvalCase，脚本生成）
            case_ids.txt（case_id 账本，只增不删）
-src/       evalrunner/{models,protocol,dataset,cli}.py
-tests/     36 条测试 + fixtures/cases_mini.jsonl（5 条最小样例）
+src/       evalrunner/
+             models.py protocol.py dataset.py text.py cache.py env.py cli.py
+             clients/   embed.py（远程 embedding）judge.py（GLM）
+             scorers/   keyword.py semantic.py judge.py
+tests/     121 条测试（118 离线 + 3 live）+ fixtures/cases_mini.jsonl
 ```
 
 ## 已实现
@@ -53,6 +69,10 @@ tests/     36 条测试 + fixtures/cases_mini.jsonl（5 条最小样例）
 | 五个模型 + 校验 | `src/evalrunner/models.py` | 序列化往返、拒绝空 case_id/空 expected、拒绝未知字段 |
 | Scorer 协议 | `src/evalrunner/protocol.py` | 运行时 `isinstance` 检查，缺 version 不算 scorer |
 | 文本标准化 + 关键词匹配 | `src/evalrunner/text.py` | 15 条边界测试；gold 自命中 37/40（下限 36 已钉进测试） |
+| 两个缓存（embedding / judge） | `src/evalrunner/cache.py` | 只追加；改 model/正文/提示词版本必未命中 |
+| 远程 embedding 客户端 | `src/evalrunner/clients/embed.py` | 批量、去重、4xx 不重试、5xx 重试、跨实例复用落盘缓存 |
+| GLM judge 客户端 | `src/evalrunner/clients/judge.py` | JSON 解析容错、空串重试、`max_tokens<512` 直接拒绝 |
+| 三个 scorer | `src/evalrunner/scorers/` | keyword / semantic / judge，各 10–11 条边界测试 |
 | raw→EvalCase 转换 | `src/evalrunner/dataset.py` | 50 条、40 正 10 负、逐字段与 raw 一致 |
 | 内容级 dataset_hash | 同上 | 改内容必变；改 meta/格式不变；与顺序无关 |
 | case_id 账本 | 同上 | 只增；退役只告警不删 |

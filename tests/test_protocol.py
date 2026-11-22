@@ -1,4 +1,4 @@
-"""Scorer 协议：假 scorer 能在 5 条 fixture 上跑通，且协议可运行时检查。"""
+﻿"""Scorer 协议：假 scorer 能在 5 条 fixture 上跑通，且协议可运行时检查。"""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ class FakeKeywordScorer:
     name = "keyword_hit"
     version = "v1"
     requires_judge = False
+    requires_embedding = False
 
     def score(self, case, output: CaseOutput) -> Score:
         hits = [k for k in case.expected.keywords if k.lower() in output.answer.text.lower()]
@@ -34,6 +35,7 @@ class FakeJudgeScorer:
     name = "llm_judge"
     version = "v1"
     requires_judge = True
+    requires_embedding = False
 
     def score(self, case, output: CaseOutput) -> Score:
         raise NotImplementedError("D2 实现")
@@ -42,6 +44,7 @@ class FakeJudgeScorer:
 class NotAScorer:
     name = "broken"
     requires_judge = False
+    requires_embedding = False
 
 
 def _output(case_id: str, text: str, units: list[str] | None = None) -> CaseOutput:
