@@ -2,7 +2,7 @@
 
 轻量级 LLM 评测/回归工具：JSONL 用例 → 多 scorer 打分 → SQLite 落库 → 与基线 diff 出退化清单。
 
-**状态：D1 契约层完成（36 条测试全绿）。下一站 D2 三个 scorer。**
+**状态：D1 契约层完成；D2 进行中（文本标准化已落地，51 条测试全绿）。**
 
 首个被测对象（SUT）是 `oncall-copilot`（只读，通过 HTTP 或结果文件交互，不共享代码与 venv）。
 
@@ -46,12 +46,13 @@ src/       evalrunner/{models,protocol,dataset,cli}.py
 tests/     36 条测试 + fixtures/cases_mini.jsonl（5 条最小样例）
 ```
 
-## 已实现（D1）
+## 已实现
 
 | 能力 | 位置 | 验收 |
 |---|---|---|
 | 五个模型 + 校验 | `src/evalrunner/models.py` | 序列化往返、拒绝空 case_id/空 expected、拒绝未知字段 |
 | Scorer 协议 | `src/evalrunner/protocol.py` | 运行时 `isinstance` 检查，缺 version 不算 scorer |
+| 文本标准化 + 关键词匹配 | `src/evalrunner/text.py` | 15 条边界测试；gold 自命中 37/40（下限 36 已钉进测试） |
 | raw→EvalCase 转换 | `src/evalrunner/dataset.py` | 50 条、40 正 10 负、逐字段与 raw 一致 |
 | 内容级 dataset_hash | 同上 | 改内容必变；改 meta/格式不变；与顺序无关 |
 | case_id 账本 | 同上 | 只增；退役只告警不删 |
