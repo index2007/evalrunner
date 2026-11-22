@@ -15,3 +15,8 @@ runs/
 # 密钥
 .secrets/
 .env
+
+# 工具与沙箱残留（这几类目录在 Windows 沙箱里被 ACL 锁住，删不掉，只能忽略）
+.dsh-pyenv/
+pytest-cache-files-*/
+.tmp/
