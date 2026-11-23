@@ -9,14 +9,17 @@ from pathlib import Path
 from . import __version__, dataset
 from . import env as envmod
 from .cache import JsonlCache
+from .diff import diff_runs
 from .env import EnvError
 from .models import EvalCase
 from .provenance import ProvenanceError, assemble, prompt_version_from_file
+from .report import render_diff_json, render_diff_markdown, render_run_json, render_run_markdown
 from .runner import Runner
 from .store import RunExistsError, Store
 from .sut import ReplaySUT
 
 EXIT_NOT_IMPLEMENTED = 2
+EXIT_REGRESSION = 3
 
 
 def _cmd_convert(args: argparse.Namespace) -> int:
@@ -96,9 +99,16 @@ def _cmd_run(args: argparse.Namespace) -> int:
         return EXIT_NOT_IMPLEMENTED
 
     sut = ReplaySUT(args.results, variant=args.variant)
-    if args.variant is None and len(sut.available_variants()) > 1:
+    variants = sut.available_variants()
+    if args.variant is not None and args.variant not in variants:
         print(
-            f"dump 里有多个档位 {sut.available_variants()}，请用 --variant 指定一个",
+            f"dump 里没有档位 {args.variant!r}；可选：{variants}",
+            file=sys.stderr,
+        )
+        return EXIT_NOT_IMPLEMENTED
+    if args.variant is None and len(variants) > 1:
+        print(
+            f"dump 里有多个档位 {variants}，请用 --variant 指定一个",
             file=sys.stderr,
         )
         return EXIT_NOT_IMPLEMENTED
@@ -130,6 +140,17 @@ def _cmd_run(args: argparse.Namespace) -> int:
         store.save_run(outcome)
 
     record = outcome.record
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    record_json = record.model_dump(mode="json")
+    report_md = out_dir / "run.md"
+    report_json = out_dir / "run.json"
+    report_md.write_text(render_run_markdown(record_json), encoding="utf-8")
+    report_json.write_text(
+        render_run_json(record_json, [s.model_dump(mode="json") for s in outcome.scores]),
+        encoding="utf-8",
+    )
+
     print(f"run_id: {record.run_id}")
     print(f"sut:    {record.sut}  variant={args.variant}  cases={record.n_cases}  errors={record.n_errors}")
     for name in record.scorer_versions:
@@ -140,7 +161,42 @@ def _cmd_run(args: argparse.Namespace) -> int:
         )
     print(f"cost:   ¥{record.cost_cny:.4f}   elapsed={record.totals['elapsed_s']:.1f}s")
     print(f"cache:  {cache.stats()}")
-    print(f"db:     {db_path}")
+    print(f"db:     {db_path}  report: {report_md.name} / {report_json.name}")
+    return 0
+
+
+def _cmd_diff(args: argparse.Namespace) -> int:
+    with Store(args.db) as store:
+        candidate = args.candidate
+        if candidate is None:
+            others = [r["run_id"] for r in store.list_runs() if r["run_id"] != args.baseline]
+            if not others:
+                print("DB 里没有可对比的候选 run，请用 --candidate 指定", file=sys.stderr)
+                return EXIT_NOT_IMPLEMENTED
+            candidate = others[-1]
+        result = diff_runs(store, args.baseline, candidate)
+
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    json_path = out.with_suffix(".json")
+    out.write_text(render_diff_markdown(result), encoding="utf-8")
+    json_path.write_text(render_diff_json(result), encoding="utf-8")
+
+    summary = result["summary"]
+    print(f"baseline: {args.baseline}  ->  candidate: {candidate}")
+    print(
+        f"improved={summary['improved']}  regressed={summary['regressed']}  "
+        f"added={summary['added']}  removed={summary['removed']}  unchanged={summary['unchanged']}"
+    )
+    for change in result["changes"]:
+        if change["kind"] == "regressed":
+            print(
+                f"  REGRESSED {change['case_id']}  {change['scorer']}"
+                f"  {change['baseline_value']} -> {change['candidate_value']}"
+            )
+    print(f"md: {out}  json: {json_path}")
+    if args.fail_on_regression and summary["regressed"]:
+        return EXIT_REGRESSION
     return 0
 
 
@@ -186,10 +242,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.set_defaults(func=_cmd_run)
 
     p_diff = sub.add_parser("diff", help="与基线比较出退化清单（D4）")
-    p_diff.add_argument("--baseline", required=True)
-    p_diff.add_argument("--candidate")
-    p_diff.add_argument("--out", type=Path, default=Path("diff.md"))
-    p_diff.set_defaults(func=lambda a: _cmd_placeholder("diff"))
+    p_diff.add_argument("--baseline", required=True, help="基线 run_id")
+    p_diff.add_argument("--candidate", help="候选 run_id；缺省取 DB 里最新的另一个 run")
+    p_diff.add_argument("--db", type=Path, default=Path("runs/eval.db"))
+    p_diff.add_argument("--out", type=Path, default=Path("diff.md"), help="Markdown 输出；json 同名 .json")
+    p_diff.add_argument(
+        "--fail-on-regression",
+        action="store_true",
+        help="有退化时退出码 3（CI 用）",
+    )
+    p_diff.set_defaults(func=_cmd_diff)
 
     p_cal = sub.add_parser("calibrate", help="人工标注校准实验（D5）")
     p_cal.add_argument("--labels", required=True, type=Path)

@@ -1,0 +1,258 @@
+"""报告渲染：把 plain dict 渲染为 Markdown / JSON 文本。
+
+纯函数、只依赖标准库，让 CLI 与测试都不必 import Store；同一份输入也能直接喂给
+其它前端。字段缺失一律渲染成 ``—``，因为历史 run 不一定有全部字段。
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+_DASH = "—"
+_PROVENANCE_LABELS = {"declared": "（人工声明）", "measured": "（实测）"}
+_METRIC_SUFFIXES = {"n", "scored", "passed", "pass_rate", "mean_value"}
+
+
+def _text(value: Any) -> str:
+    return _DASH if value is None else str(value)
+
+
+def _cell(value: Any) -> str:
+    """表格单元格：转义竖线并压掉换行，避免破坏 Markdown 表格结构。"""
+    return _text(value).replace("|", "\\|").replace("\n", " ")
+
+
+def _fmt_decimal(value: Any, digits: int) -> str:
+    if value is None:
+        return _DASH
+    try:
+        return f"{float(value):.{digits}f}"
+    except (TypeError, ValueError):
+        return _cell(value)
+
+
+def _fmt_int(value: Any) -> str:
+    if value is None:
+        return _DASH
+    try:
+        return str(int(value))
+    except (TypeError, ValueError):
+        return _cell(value)
+
+
+def _table(header: list[str], rows: list[list[Any]]) -> str:
+    lines = [
+        "| " + " | ".join(header) + " |",
+        "|" + "|".join(["---"] * len(header)) + "|",
+    ]
+    lines.extend("| " + " | ".join(_cell(value) for value in row) + " |" for row in rows)
+    return "\n".join(lines)
+
+
+def _scorer_names(totals: dict[str, Any]) -> list[str]:
+    """从 ``{scorer}.{metric}`` 扁平键反推 scorer；排序保证报告稳定。"""
+    names: set[str] = set()
+    for key in totals:
+        if "." not in key:
+            continue
+        name, suffix = key.rsplit(".", 1)
+        if suffix in _METRIC_SUFFIXES:
+            names.add(name)
+    return sorted(names)
+
+
+def _change_row(change: dict) -> list[Any]:
+    return [
+        change.get("case_id"),
+        change.get("scorer"),
+        _fmt_decimal(change.get("baseline_value"), 3),
+        _fmt_decimal(change.get("candidate_value"), 3),
+        _text(change.get("note")),
+    ]
+
+
+def _changes_table(items: list[dict]) -> str:
+    if not items:
+        return "（无）"
+    return _table(
+        ["case_id", "scorer", "baseline", "candidate", "note"],
+        [_change_row(item) for item in items],
+    )
+
+
+def _case_table(items: list[dict]) -> str:
+    if not items:
+        return "（无）"
+    return _table(
+        ["case_id", "scorer"],
+        [[item.get("case_id"), item.get("scorer")] for item in items],
+    )
+
+
+def render_run_markdown(record: dict) -> str:
+    """渲染单次运行的摘要页。
+
+    溯源值先 ``str(...)``：created_at 可能是 datetime、temperature 可能是普通值，
+    报告层不该假设类型。
+    """
+    totals = record.get("totals") or {}
+    provenance = record.get("provenance_sources") or {}
+
+    lines = [f"# 评测报告：{_cell(record.get('run_id'))}", "", "## 溯源", ""]
+    provenance_rows: list[list[Any]] = []
+    for field in (
+        "sut",
+        "git_sha",
+        "dataset_hash",
+        "model",
+        "judge_model",
+        "temperature",
+        "prompt_version",
+        "created_at",
+    ):
+        value = _text(record.get(field))
+        label = _PROVENANCE_LABELS.get(provenance.get(field))
+        provenance_rows.append([field, f"{value}{label}" if label else value])
+    lines.append(_table(["字段", "值"], provenance_rows))
+
+    lines += ["", "## 指标", ""]
+    metric_rows: list[list[Any]] = []
+    for name in _scorer_names(totals):
+        metric_rows.append(
+            [
+                name,
+                _fmt_int(totals.get(f"{name}.n")),
+                _fmt_int(totals.get(f"{name}.scored")),
+                _fmt_int(totals.get(f"{name}.passed")),
+                _fmt_decimal(totals.get(f"{name}.pass_rate"), 3),
+                _fmt_decimal(totals.get(f"{name}.mean_value"), 3),
+            ]
+        )
+    lines.append(
+        _table(
+            ["scorer", "n", "scored", "passed", "pass_rate", "mean_value"],
+            metric_rows,
+        )
+        if metric_rows
+        else "（无）"
+    )
+
+    cost = record.get("cost_cny")
+    if cost is None:
+        cost = totals.get("cost_cny")
+    elapsed = totals.get("elapsed_s")
+    if elapsed is None:
+        elapsed = record.get("elapsed_s")
+    n_errors = record.get("n_errors")
+    if n_errors is None:
+        n_errors = totals.get("n_errors")
+
+    lines += [
+        "",
+        "## 成本与耗时",
+        "",
+        " · ".join(
+            [
+                f"成本 {_fmt_decimal(cost, 4)} 元",
+                f"耗时 {_fmt_decimal(elapsed, 1)} s",
+                f"用例 {_fmt_int(record.get('n_cases'))}",
+                f"错误 {_fmt_int(n_errors)}",
+                f"拒答 {_fmt_int(totals.get('abstained'))}",
+            ]
+        ),
+        "",
+        "## 口径",
+        "",
+        "- `pass_rate` = `passed` / `scored`，分母是 `scored`（value 非 None 的条数），**不是 `n_cases`**。",
+        "- `n_cases` 含不适用、拒答等未打分的用例；比较两个 run 前先确认 `scored` 是否一致。",
+    ]
+    return "\n".join(lines)
+
+
+def render_run_json(record: dict, scores: list[dict]) -> str:
+    """导出机读结果；record 里可能出现 datetime，用 ``default=str`` 兜底。"""
+    return json.dumps(
+        {"record": record, "scores": scores},
+        ensure_ascii=False,
+        indent=2,
+        default=str,
+    )
+
+
+def render_diff_markdown(diff: dict) -> str:
+    """渲染 baseline → candidate 的退化清单。
+
+    ``now_scored`` 单列一节：baseline 为 None 的判定不是改善，混进「改善」会虚报。
+    """
+    baseline = diff.get("baseline") or {}
+    candidate = diff.get("candidate") or {}
+    summary = diff.get("summary") or {}
+    changes = diff.get("changes") or []
+    mismatch = diff.get("dataset_mismatch")
+
+    lines = [f"# 退化对比：{_cell(baseline.get('run_id'))} → {_cell(candidate.get('run_id'))}"]
+    if mismatch:
+        lines += [
+            "",
+            "> ⚠️ 两次运行的 dataset_hash 不同："
+            f"{_cell(mismatch.get('baseline_hash'))} → {_cell(mismatch.get('candidate_hash'))}，"
+            "对比结果按 case_id 对齐，口径可能有变。",
+        ]
+
+    summary_row = [
+        _fmt_int(summary.get("n_cases")),
+        _fmt_int(summary.get("n_changes")),
+        _fmt_int(summary.get("improved")),
+        _fmt_int(summary.get("regressed")),
+        _fmt_int(summary.get("added")),
+        _fmt_int(summary.get("removed")),
+        _fmt_int(summary.get("unchanged")),
+    ]
+    lines += [
+        "",
+        "## 结论",
+        "",
+        _table(
+            ["用例数", "变化", "改善", "退化", "新增", "消失", "未变"],
+            [summary_row],
+        ),
+    ]
+    if not changes:
+        lines += ["", "本次对比无差异"]
+
+    regressed = [change for change in changes if change.get("kind") == "regressed"]
+    improved = [
+        change
+        for change in changes
+        if change.get("kind") == "improved" and change.get("note") != "now_scored"
+    ]
+    gained = [
+        change
+        for change in changes
+        if change.get("kind") == "improved" and change.get("note") == "now_scored"
+    ]
+    added = [change for change in changes if change.get("kind") == "added"]
+    removed = [change for change in changes if change.get("kind") == "removed"]
+
+    lines += ["", "## 退化", "", _changes_table(regressed)]
+    lines += ["", "## 改善", "", _changes_table(improved)]
+    lines += ["", "## 新获得的判定（不算改善）", "", _changes_table(gained)]
+    lines += ["", "## 新增用例", "", _case_table(added)]
+    lines += ["", "## 消失用例", "", _case_table(removed)]
+
+    lines += [
+        "",
+        "## 口径",
+        "",
+        "- `passed_flip`：passed 发生翻转；False→True 记为改善，True→False 记为退化。",
+        "- `value_only`：passed 未变，value 变化 ≥ 0.05。",
+        "- `now_scored`：一侧 value 为 `—`、另一侧有值；单列为「新获得的判定」，不计入改善。",
+        "- 分类顺序：pass 翻转优先，其次看 value 变化是否 ≥ 0.05。",
+    ]
+    return "\n".join(lines)
+
+
+def render_diff_json(diff: dict) -> str:
+    """diff 的机读原文；形状由 diff 生产者负责，这里不做加工。"""
+    return json.dumps(diff, ensure_ascii=False, indent=2)
