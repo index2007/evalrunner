@@ -32,6 +32,7 @@ class SemanticScorer:
         self.embedder = embedder
         self.threshold = threshold
         self.max_chars = max_chars
+        self.params = {"threshold": threshold, "max_chars": max_chars}
 
     def score(self, case: EvalCase, output: CaseOutput) -> Score:
         terms = [t.strip() for t in case.expected.answer_terms if t.strip()]

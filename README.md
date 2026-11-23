@@ -2,7 +2,7 @@
 
 轻量级 LLM 评测/回归工具：JSONL 用例 → 多 scorer 打分 → SQLite 落库 → 与基线 diff 出退化清单。
 
-**状态：D1 契约层 + D2 三个 scorer 完成（118 条离线测试 + 3 条真实 API 冒烟全绿）。下一站 D3 Runner + SQLite。**
+**状态：D1 契约层 + D2 三个 scorer + D3 Runner/SQLite 完成（156 条离线测试 + 3 条真实 API 冒烟全绿）。下一站 D4 baseline diff + 报告。**
 
 首个被测对象（SUT）是 `oncall-copilot`（只读，通过 HTTP 或结果文件交互，不共享代码与 venv）。
 
@@ -11,7 +11,8 @@
 1. `docs/交接文档.md` — 开工前置、环境约束、素材路径、已知坑
 2. `docs/周计划与验收.md` — 7 天任务与验收 7 条
 3. `docs/与oncall的关系.md` — 与 On-call Copilot 的连接通道、数据契约、口径与边界
-4. `docs/D1-契约.md` — **当前生效的字段与口径定义**（v0.2，已冻结）
+4. `docs/D1-契约.md` — **当前生效的字段与口径定义**（v0.3，已冻结）
+5. `docs/D3-计划.md` — D3 的计划与执行记录（含 50 条端到端实测）；D2 的补记在 `docs/D2-计划.md`
 
 ## 快速开始
 
@@ -30,6 +31,17 @@
   --raw datasets/oncall_cases_raw.jsonl `
   --out datasets/oncall_cases.jsonl `
   --ids datasets/case_ids.txt
+
+# 跑一次评测：replay oncall 的 --dump-results，三个 scorer 打分，落 SQLite
+# 冷跑约 45 s；同输入重跑 0.2 s（缓存全命中）
+.\.venv\Scripts\python.exe -m evalrunner run `
+  --dataset datasets/oncall_cases.jsonl --sut oncall-replay `
+  --results ..\default-workspace\oncall-copilot\eval\results_d7.jsonl --variant full `
+  --repo ..\default-workspace\oncall-copilot `
+  --sidecar ..\default-workspace\oncall-copilot\eval\report_d7.json `
+  --prompt-file ..\default-workspace\oncall-copilot\app\core\prompts.py `
+  --oncall-env-file ..\default-workspace\.secrets\oncall-copilot.env `
+  --out runs
 
 # 测试（默认不联网、不花钱）
 .\.venv\Scripts\python.exe -m pytest -q
@@ -51,15 +63,17 @@ judge 缓存 key = `sha256(model | prompt_version | scorer_version | gold | cand
 ## 目录
 
 ```
-docs/      四份文档（三份交接 + D1 契约，含 D2 结果）
+docs/      四份交接与契约 + D1/D2/D3 计划与执行记录
 datasets/  oncall_cases_raw.jsonl（原始，只读）
            oncall_cases.jsonl（EvalCase，脚本生成）
            case_ids.txt（case_id 账本，只增不删）
 src/       evalrunner/
              models.py protocol.py dataset.py text.py cache.py env.py cli.py
+             sut.py provenance.py runner.py store.py
              clients/   embed.py（远程 embedding）judge.py（GLM）
              scorers/   keyword.py semantic.py judge.py
-tests/     121 条测试（118 离线 + 3 live）+ fixtures/cases_mini.jsonl
+tests/     156 条离线 + 3 live + fixtures/cases_mini.jsonl
+runs/      eval.db（gitignore，一条命令重建）
 ```
 
 ## 已实现
@@ -76,7 +90,11 @@ tests/     121 条测试（118 离线 + 3 live）+ fixtures/cases_mini.jsonl
 | raw→EvalCase 转换 | `src/evalrunner/dataset.py` | 50 条、40 正 10 负、逐字段与 raw 一致 |
 | 内容级 dataset_hash | 同上 | 改内容必变；改 meta/格式不变；与顺序无关 |
 | case_id 账本 | 同上 | 只增；退役只告警不删 |
-| CLI 骨架 | `src/evalrunner/cli.py` | `convert` 可用；`run/diff/calibrate` 占位，调用退出码 2 |
+| CLI 骨架 | `src/evalrunner/cli.py` | `convert` 可用；`run` 已接 Runner；`diff/calibrate` 占位，退出码 2 |
+| SUT 适配器 | `src/evalrunner/sut.py` | `SUTAdapter` 协议 + `ReplaySUT`（variant 过滤、缺行报错、旧 dump 没有 context_urls） |
+| 溯源装配 | `src/evalrunner/provenance.py` | 缺 git_sha/model/temperature/prompt_version 直接拒绝；每字段标 measured/declared |
+| Runner | `src/evalrunner/runner.py` | SUT 受控并发（峰值可测）、异常重试、墙钟补时、scorer 崩溃不毁运行 |
+| SQLite 三表 | `src/evalrunner/store.py` | 单事务写入、`run_id` 重复拒绝、按 run 查 150 行逐条分数 |
 
 当前数据集 hash：`c4ac9c5217e90be042b47ccc12c504de0701a1b326134cd86bd5abbeb2c171f2`（测试里锁住）。
 

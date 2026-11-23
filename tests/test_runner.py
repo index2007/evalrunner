@@ -1,0 +1,185 @@
+"""Runner：并发、重试、计时、聚合。全部用假 SUT / 假 scorer，不联网。"""
+
+from __future__ import annotations
+
+import threading
+import time
+
+import pytest
+
+from evalrunner.models import Answer, CaseOutput, EvalCase, Expected, Score
+from evalrunner.provenance import Provenance
+from evalrunner.runner import Runner, make_run_id
+
+
+PROV = Provenance(
+    git_sha="c1f712e" + "0" * 33,
+    dataset_hash="hash",
+    model="deepseek-flash",
+    judge_model="glm-5.3-flash",
+    temperature=0.0,
+    prompt_version="p1",
+    sources={"git_sha": "measured"},
+)
+
+
+def case(case_id: str) -> EvalCase:
+    return EvalCase(case_id=case_id, input="任意", expected=Expected(keywords=["OOMKilled"]))
+
+
+class FakeSUT:
+    name = "fake"
+    params = {"variant": "v1"}
+
+    def __init__(self, fail_on: set[str] | None = None, delay: float = 0.0):
+        self.fail_on = fail_on or set()
+        self.delay = delay
+        self.calls: list[str] = []
+        self.lock = threading.Lock()
+
+    def run_one(self, c: EvalCase) -> CaseOutput:
+        with self.lock:
+            self.calls.append(c.case_id)
+        if self.delay:
+            time.sleep(self.delay)
+        if c.case_id in self.fail_on:
+            raise RuntimeError("boom")
+        return CaseOutput(case_id=c.case_id, answer=Answer(text="OOMKilled"), cost_cny=0.01)
+
+
+class CountingScorer:
+    name = "counting"
+    version = "v1"
+    requires_judge = False
+    requires_embedding = False
+    params = {"thr": 0.5}
+
+    def score(self, c, output):
+        return Score(case_id=c.case_id, scorer=self.name, version=self.version, value=1.0, passed=True)
+
+
+class ExplodingScorer:
+    name = "exploding"
+    version = "v1"
+    requires_judge = False
+    requires_embedding = False
+    params = {}
+
+    def score(self, c, output):
+        raise RuntimeError("scorer down")
+
+
+def test_processes_all_cases_in_order():
+    runner = Runner(FakeSUT(), [CountingScorer()], max_workers=4)
+    outcome = runner.run([case(f"c{i}") for i in range(10)], PROV)
+    assert [o.case_id for o in outcome.outputs] == [f"c{i}" for i in range(10)]
+    assert outcome.record.n_cases == 10
+
+
+def test_record_carries_provenance_and_params():
+    outcome = Runner(FakeSUT(), [CountingScorer()]).run([case("c1")], PROV)
+    record = outcome.record
+    assert record.git_sha == PROV.git_sha and record.dataset_hash == "hash"
+    assert record.model == "deepseek-flash" and record.judge_model == "glm-5.3-flash"
+    assert record.temperature == 0.0 and record.prompt_version == "p1"
+    assert record.scorer_versions == {"counting": "v1"}
+    assert record.scorer_params == {"counting": {"thr": 0.5}}
+    assert record.provenance_sources["git_sha"] == "measured"
+    assert record.sut_params == {"variant": "v1"}
+
+
+def test_retry_then_success():
+    sut = FakeSUT()
+    calls = {"n": 0}
+    original = sut.run_one
+
+    def flaky(c):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("transient")
+        return original(c)
+
+    sut.run_one = flaky  # type: ignore[method-assign]
+    outcome = Runner(sut, [CountingScorer()], retries=1).run([case("c2")], PROV)
+    assert outcome.outputs[0].error is None
+    assert outcome.record.n_errors == 0
+
+
+def test_retry_exhausted_becomes_case_error():
+    outcome = Runner(FakeSUT(fail_on={"c1"}), [CountingScorer()], retries=2).run([case("c1")], PROV)
+    output = outcome.outputs[0]
+    assert output.error and "boom" in output.error
+    assert outcome.record.n_errors == 1
+    assert outcome.record.totals["n_errors"] == 1.0
+
+
+def test_wall_clock_latency_filled_when_adapter_returns_none():
+    outcome = Runner(FakeSUT(delay=0.02), [CountingScorer()]).run([case("c1")], PROV)
+    assert outcome.outputs[0].latency_ms is not None
+    assert outcome.outputs[0].latency_ms >= 10
+
+
+def test_adapter_latency_is_kept_when_present():
+    class TimedSUT(FakeSUT):
+        def run_one(self, c):
+            return CaseOutput(case_id=c.case_id, answer=Answer(), latency_ms=3200.0)
+
+    outcome = Runner(TimedSUT(), [CountingScorer()]).run([case("c1")], PROV)
+    assert outcome.outputs[0].latency_ms == 3200.0
+
+
+def test_scorer_exception_does_not_kill_run():
+    outcome = Runner(FakeSUT(), [ExplodingScorer()]).run([case("c1")], PROV)
+    score = outcome.scores[0]
+    assert score.value is None
+    assert "RuntimeError" in score.detail["error"]
+
+
+def test_totals_math():
+    class HalfScorer:
+        name = "half"
+        version = "v1"
+        requires_judge = False
+        requires_embedding = False
+        params = {}
+
+        def score(self, c, output):
+            passed = c.case_id.endswith("0")
+            return Score(case_id=c.case_id, scorer=self.name, version=self.version, value=1.0 if passed else 0.0, passed=passed)
+
+    outcome = Runner(FakeSUT(), [HalfScorer()]).run([case("c0"), case("c1")], PROV)
+    totals = outcome.record.totals
+    assert totals["half.n"] == 2.0 and totals["half.passed"] == 1.0
+    assert totals["half.pass_rate"] == 0.5
+    assert totals["half.mean_value"] == 0.5
+    assert totals["cost_cny"] == 0.02
+
+
+def test_concurrency_is_used_but_bounded():
+    peak = {"now": 0, "max": 0}
+    lock = threading.Lock()
+
+    class SlowSUT(FakeSUT):
+        def run_one(self, c):
+            with lock:
+                peak["now"] += 1
+                peak["max"] = max(peak["max"], peak["now"])
+            time.sleep(0.05)
+            with lock:
+                peak["now"] -= 1
+            return CaseOutput(case_id=c.case_id, answer=Answer(text="x"))
+
+    Runner(SlowSUT(), [], max_workers=3).run([case(f"c{i}") for i in range(9)], PROV)
+    assert 1 < peak["max"] <= 3
+
+
+def test_single_worker_stays_serial():
+    sut = FakeSUT()
+    Runner(sut, [], max_workers=1).run([case(f"c{i}") for i in range(3)], PROV)
+    assert sut.calls == ["c0", "c1", "c2"]
+
+
+def test_run_id_contains_sut_and_short_sha():
+    run_id = make_run_id("oncall-replay", "c1f712e" + "0" * 33)
+    assert "oncall-replay" in run_id and run_id.endswith("c1f712e")
+    assert run_id[:4].isdigit()

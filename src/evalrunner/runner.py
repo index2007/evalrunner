@@ -1,0 +1,131 @@
+"""Runner：并发跑 SUT、串行打分、聚合、装 RunRecord。
+
+为什么只并发 SUT：judge / embedding 的 JsonlCache 是内存字典 + 追加写，并发写会交错；
+50 条串行打分实测约 40 s，在 3 分钟预算内。要并发打分的话，得先给缓存加锁。
+"""
+
+from __future__ import annotations
+
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+
+from .models import Answer, CaseOutput, EvalCase, RunRecord, Score
+from .provenance import Provenance
+
+
+@dataclass
+class RunOutcome:
+    record: RunRecord
+    outputs: list[CaseOutput] = field(default_factory=list)
+    scores: list[Score] = field(default_factory=list)
+
+
+def make_run_id(sut_name: str, git_sha: str) -> str:
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    return f"{stamp}-{sut_name}-{git_sha[:7]}"
+
+
+class Runner:
+    def __init__(self, sut, scorers, *, max_workers: int = 4, retries: int = 1, run_id: str | None = None) -> None:
+        self.sut = sut
+        self.scorers = list(scorers)
+        self.max_workers = max(1, max_workers)
+        self.retries = max(0, retries)
+        self.run_id = run_id
+
+    def run(self, cases: list[EvalCase], provenance: Provenance) -> RunOutcome:
+        cases = list(cases)
+        started = time.perf_counter()
+        outputs = self._execute(cases)
+        scores = self._score(cases, outputs)
+        elapsed = time.perf_counter() - started
+
+        record = RunRecord(
+            run_id=self.run_id or make_run_id(self.sut.name, provenance.git_sha),
+            sut=self.sut.name,
+            sut_params=dict(getattr(self.sut, "params", {})),
+            git_sha=provenance.git_sha,
+            dataset_hash=provenance.dataset_hash,
+            model=provenance.model,
+            judge_model=provenance.judge_model,
+            temperature=provenance.temperature,
+            prompt_version=provenance.prompt_version,
+            scorer_versions={s.name: s.version for s in self.scorers},
+            scorer_params={s.name: dict(getattr(s, "params", {})) for s in self.scorers},
+            provenance_sources=dict(provenance.sources),
+            n_cases=len(cases),
+            n_errors=sum(1 for o in outputs if o.error),
+            totals=self._totals(outputs, scores, elapsed),
+            cost_cny=round(sum(o.cost_cny or 0.0 for o in outputs), 6),
+        )
+        return RunOutcome(record=record, outputs=outputs, scores=scores)
+
+    # -- 执行 ---------------------------------------------------
+    def _execute(self, cases: list[EvalCase]) -> list[CaseOutput]:
+        if self.max_workers == 1 or len(cases) <= 1:
+            return [self._run_one_with_retry(case) for case in cases]
+        with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
+            return list(pool.map(self._run_one_with_retry, cases))
+
+    def _run_one_with_retry(self, case: EvalCase) -> CaseOutput:
+        last: Exception | None = None
+        for _ in range(self.retries + 1):
+            started = time.perf_counter()
+            try:
+                output = self.sut.run_one(case)
+            except Exception as exc:  # 适配器抛异常才算失败；返回 error 字段的不重试（那是 SUT 自己的结果）
+                last = exc
+                continue
+            if output.latency_ms is None:
+                output = output.model_copy(update={"latency_ms": (time.perf_counter() - started) * 1000})
+            return output
+        return CaseOutput(
+            case_id=case.case_id,
+            answer=Answer(),
+            error=f"{type(last).__name__}: {last}",
+        )
+
+    # -- 打分 ---------------------------------------------------
+    def _score(self, cases: list[EvalCase], outputs: list[CaseOutput]) -> list[Score]:
+        by_id = {c.case_id: c for c in cases}
+        scores: list[Score] = []
+        for output in outputs:
+            case = by_id.get(output.case_id)
+            if case is None:
+                continue
+            for scorer in self.scorers:
+                try:
+                    scores.append(scorer.score(case, output))
+                except Exception as exc:  # 单个 scorer 崩了不该毁掉整次运行
+                    scores.append(
+                        Score(
+                            case_id=case.case_id,
+                            scorer=scorer.name,
+                            version=scorer.version,
+                            value=None,
+                            passed=False,
+                            detail={"error": f"{type(exc).__name__}: {exc}"},
+                        )
+                    )
+        return scores
+
+    # -- 聚合 ---------------------------------------------------
+    def _totals(self, outputs: list[CaseOutput], scores: list[Score], elapsed: float) -> dict[str, float]:
+        totals: dict[str, float] = {}
+        for scorer in self.scorers:
+            group = [s for s in scores if s.scorer == scorer.name]
+            scored = [s for s in group if s.value is not None]
+            passed = sum(1 for s in group if s.passed)
+            totals[f"{scorer.name}.n"] = float(len(group))
+            totals[f"{scorer.name}.scored"] = float(len(scored))
+            totals[f"{scorer.name}.passed"] = float(passed)
+            totals[f"{scorer.name}.pass_rate"] = round(passed / len(scored), 4) if scored else 0.0
+            totals[f"{scorer.name}.mean_value"] = (
+                round(sum(s.value for s in scored) / len(scored), 4) if scored else 0.0
+            )
+        totals["n_errors"] = float(sum(1 for o in outputs if o.error))
+        totals["abstained"] = float(sum(1 for o in outputs if o.answer.abstained))
+        totals["cost_cny"] = round(sum(o.cost_cny or 0.0 for o in outputs), 6)
+        totals["elapsed_s"] = round(elapsed, 3)
+        return totals

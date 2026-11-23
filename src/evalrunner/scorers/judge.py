@@ -44,6 +44,7 @@ class JudgeScorer:
     def __init__(self, client, *, keyword_first: bool = True) -> None:
         self.client = client
         self.keyword_first = keyword_first
+        self.params = {"keyword_first": keyword_first, "prompt_version": PROMPT_VERSION}
 
     def score(self, case: EvalCase, output: CaseOutput) -> Score:
         terms = [t.strip() for t in case.expected.answer_terms if t.strip()]

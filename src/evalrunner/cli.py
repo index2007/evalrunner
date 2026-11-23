@@ -7,7 +7,14 @@ import sys
 from pathlib import Path
 
 from . import __version__, dataset
+from . import env as envmod
+from .cache import JsonlCache
+from .env import EnvError
 from .models import EvalCase
+from .provenance import ProvenanceError, assemble, prompt_version_from_file
+from .runner import Runner
+from .store import RunExistsError, Store
+from .sut import ReplaySUT
 
 EXIT_NOT_IMPLEMENTED = 2
 
@@ -29,8 +36,112 @@ def _cmd_convert(args: argparse.Namespace) -> int:
 
 
 def _cmd_placeholder(name: str) -> int:
-    print(f"{name}: 未实现（D1 只交付契约层）；详见 docs/D1-契约.md §8", file=sys.stderr)
+    print(f"{name}: 未实现；详见 docs/D1-契约.md §8", file=sys.stderr)
     return EXIT_NOT_IMPLEMENTED
+
+
+def _prompt_version(args: argparse.Namespace) -> str | None:
+    if args.prompt_version:
+        return args.prompt_version
+    if args.prompt_file:
+        return prompt_version_from_file(args.prompt_file)
+    return None
+
+
+def _build_scorers(args: argparse.Namespace, env: dict[str, str], cache):
+    from .clients.embed import EmbeddingClient
+    from .clients.judge import JudgeClient
+    from .scorers.judge import PROMPT_VERSION, JudgeScorer
+    from .scorers.keyword import KeywordScorer
+    from .scorers.semantic import SemanticScorer
+
+    scorers = [KeywordScorer()]
+    if not args.no_embedding:
+        envmod.require(env, "SF_API_KEY", "SF_BASE_URL", "EMBED_MODEL")
+        scorers.append(
+            SemanticScorer(
+                EmbeddingClient(
+                    api_key=env["SF_API_KEY"],
+                    base_url=env["SF_BASE_URL"],
+                    model=env["EMBED_MODEL"],
+                    cache=cache,
+                ),
+                threshold=args.threshold,
+            )
+        )
+    if not args.no_judge:
+        envmod.require(env, "GLM_API_KEY", "GLM_BASE_URL")
+        scorers.append(
+            JudgeScorer(
+                JudgeClient(
+                    api_key=env["GLM_API_KEY"],
+                    base_url=env["GLM_BASE_URL"],
+                    model=args.judge_model or env.get("JUDGE_MODEL", "glm-5.3-flash"),
+                    cache=cache,
+                    prompt_version=PROMPT_VERSION,
+                ),
+                keyword_first=not args.no_keyword_first,
+            )
+        )
+    return scorers
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    cases = dataset.load_cases(args.dataset)
+    if args.sut != "oncall-replay":
+        print(f"未知 SUT：{args.sut}（当前只有 oncall-replay）", file=sys.stderr)
+        return EXIT_NOT_IMPLEMENTED
+    if not args.results:
+        print("oncall-replay 需要 --results 指向 oncall --dump-results 的 JSONL", file=sys.stderr)
+        return EXIT_NOT_IMPLEMENTED
+
+    sut = ReplaySUT(args.results, variant=args.variant)
+    if args.variant is None and len(sut.available_variants()) > 1:
+        print(
+            f"dump 里有多个档位 {sut.available_variants()}，请用 --variant 指定一个",
+            file=sys.stderr,
+        )
+        return EXIT_NOT_IMPLEMENTED
+
+    env = envmod.load_env(*([args.env_file] + ([args.oncall_env_file] if args.oncall_env_file else [])))
+    judge_model = args.judge_model or env.get("JUDGE_MODEL", "glm-5.3-flash")
+    provenance = assemble(
+        cases=cases,
+        repo=args.repo,
+        sidecar=args.sidecar,
+        git_sha=args.git_sha,
+        model=args.model,
+        temperature=args.temperature,
+        prompt_version=_prompt_version(args),
+        judge_model=judge_model,
+    )
+
+    cache = JsonlCache(args.cache)
+    outcome = Runner(
+        sut,
+        _build_scorers(args, env, cache),
+        max_workers=args.max_workers,
+        retries=args.retries,
+        run_id=args.run_id,
+    ).run(cases, provenance)
+
+    db_path = args.db or (args.out / "eval.db")
+    with Store(db_path) as store:
+        store.save_run(outcome)
+
+    record = outcome.record
+    print(f"run_id: {record.run_id}")
+    print(f"sut:    {record.sut}  variant={args.variant}  cases={record.n_cases}  errors={record.n_errors}")
+    for name in record.scorer_versions:
+        print(
+            f"  {name:14s} pass_rate={record.totals[f'{name}.pass_rate']:.3f}"
+            f"  mean_value={record.totals[f'{name}.mean_value']:.3f}"
+            f"  scored={int(record.totals[f'{name}.scored'])}"
+        )
+    print(f"cost:   ¥{record.cost_cny:.4f}   elapsed={record.totals['elapsed_s']:.1f}s")
+    print(f"cache:  {cache.stats()}")
+    print(f"db:     {db_path}")
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -51,8 +162,28 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--dataset", required=True, type=Path)
     p_run.add_argument("--sut", required=True, help="适配器名，如 oncall-replay")
     p_run.add_argument("--results", type=Path, help="replay 用的 dump JSONL")
-    p_run.add_argument("--out", type=Path, default=Path("runs"))
-    p_run.set_defaults(func=lambda a: _cmd_placeholder("run"))
+    p_run.add_argument("--variant", help="dump 里的档位名（bm25/vector/hybrid/hybrid_rerank/full）")
+    p_run.add_argument("--out", type=Path, default=Path("runs"), help="输出目录（默认 runs/，DB 放这里）")
+    p_run.add_argument("--db", type=Path, help="显式指定 SQLite 路径，默认 <out>/eval.db")
+    p_run.add_argument("--cache", type=Path, default=Path(".cache/scorers.jsonl"), help="scorer 缓存 JSONL")
+    p_run.add_argument("--env-file", type=Path, default=Path(".secrets/evalrunner.env"))
+    p_run.add_argument("--oncall-env-file", help="可选：再叠加 oncall 的 env（仅补缺键）")
+    p_run.add_argument("--threshold", type=float, default=0.70, help="语义 scorer 判定阈值")
+    p_run.add_argument("--max-workers", type=int, default=4)
+    p_run.add_argument("--retries", type=int, default=1)
+    p_run.add_argument("--run-id", help="自定义 run_id；默认 <时间戳>-<sut>-<git_sha[:7]>")
+    p_run.add_argument("--judge-model")
+    p_run.add_argument("--no-judge", action="store_true", help="不跑 judge（省时间，CI 用）")
+    p_run.add_argument("--no-embedding", action="store_true", help="不跑语义 scorer")
+    p_run.add_argument("--no-keyword-first", action="store_true", help="judge 不使用关键词先判")
+    p_run.add_argument("--repo", type=Path, help="被测仓库路径（只读 .git 取 HEAD sha）")
+    p_run.add_argument("--sidecar", type=Path, help="oncall 的 report_*.json，取 model/temperature")
+    p_run.add_argument("--git-sha")
+    p_run.add_argument("--model")
+    p_run.add_argument("--temperature", type=float)
+    p_run.add_argument("--prompt-version")
+    p_run.add_argument("--prompt-file", type=Path, help="对文件内容求 sha256 前 12 位作为 prompt 版本")
+    p_run.set_defaults(func=_cmd_run)
 
     p_diff = sub.add_parser("diff", help="与基线比较出退化清单（D4）")
     p_diff.add_argument("--baseline", required=True)
@@ -71,7 +202,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except (EnvError, ProvenanceError, RunExistsError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

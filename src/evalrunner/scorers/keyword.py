@@ -16,6 +16,7 @@ class KeywordScorer:
     version = "v1"
     requires_judge = False
     requires_embedding = False
+    params: dict = {}
 
     def score(self, case: EvalCase, output: CaseOutput) -> Score:
         keywords = [k for k in case.expected.keywords if k.strip()]

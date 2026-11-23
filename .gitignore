@@ -20,3 +20,6 @@ runs/
 .dsh-pyenv/
 pytest-cache-files-*/
 .tmp/
+
+# scorer ª∫¥Ê£®1.7 MB£¨ø…÷ÿΩ®£©
+.cache/
