@@ -1,7 +1,7 @@
-"""Runner：并发跑 SUT、串行打分、聚合、装 RunRecord。
+"""Runner：并发跑 SUT、并发打分、聚合、装 RunRecord。
 
-为什么只并发 SUT：judge / embedding 的 JsonlCache 是内存字典 + 追加写，并发写会交错；
-50 条串行打分实测约 40 s，在 3 分钟预算内。要并发打分的话，得先给缓存加锁。
+两个阶段串行：先拿全部 SUT 输出，再一次批量预取（embedding），最后按 case 并发判分。
+打分的并发上限与 SUT 共用 max_workers；缓存与语义预取各自持锁，见 cache.py / scorers/semantic.py。
 """
 
 from __future__ import annotations
@@ -38,8 +38,12 @@ class Runner:
     def run(self, cases: list[EvalCase], provenance: Provenance) -> RunOutcome:
         cases = list(cases)
         started = time.perf_counter()
+        sut_started = time.perf_counter()
         outputs = self._execute(cases)
+        sut_elapsed = time.perf_counter() - sut_started
+        score_started = time.perf_counter()
         scores = self._score(cases, outputs)
+        score_elapsed = time.perf_counter() - score_started
         elapsed = time.perf_counter() - started
 
         record = RunRecord(
@@ -57,7 +61,7 @@ class Runner:
             provenance_sources=dict(provenance.sources),
             n_cases=len(cases),
             n_errors=sum(1 for o in outputs if o.error),
-            totals=self._totals(outputs, scores, elapsed),
+            totals=self._totals(outputs, scores, elapsed, sut_elapsed, score_elapsed),
             cost_cny=round(sum(o.cost_cny or 0.0 for o in outputs), 6),
         )
         return RunOutcome(record=record, outputs=outputs, scores=scores)
@@ -105,29 +109,42 @@ class Runner:
     def _score(self, cases: list[EvalCase], outputs: list[CaseOutput]) -> list[Score]:
         by_id = {c.case_id: c for c in cases}
         self._prepare(cases, outputs)
+        pairs = [(by_id[o.case_id], o) for o in outputs if o.case_id in by_id]
+        if self.max_workers == 1 or len(pairs) <= 1:
+            rows = [self._score_one(case, output) for case, output in pairs]
+        else:
+            with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
+                rows = list(pool.map(lambda pair: self._score_one(*pair), pairs))
+        # 先按 case 收齐、再按 scorer 展开：并发只改墙钟，不改结果顺序
+        return [score for row in rows for score in row]
+
+    def _score_one(self, case: EvalCase, output: CaseOutput) -> list[Score]:
         scores: list[Score] = []
-        for output in outputs:
-            case = by_id.get(output.case_id)
-            if case is None:
-                continue
-            for scorer in self.scorers:
-                try:
-                    scores.append(scorer.score(case, output))
-                except Exception as exc:  # 单个 scorer 崩了不该毁掉整次运行
-                    scores.append(
-                        Score(
-                            case_id=case.case_id,
-                            scorer=scorer.name,
-                            version=scorer.version,
-                            value=None,
-                            passed=False,
-                            detail={"error": f"{type(exc).__name__}: {exc}"},
-                        )
+        for scorer in self.scorers:
+            try:
+                scores.append(scorer.score(case, output))
+            except Exception as exc:  # 单个 scorer 崩了不该毁掉整次运行
+                scores.append(
+                    Score(
+                        case_id=case.case_id,
+                        scorer=scorer.name,
+                        version=scorer.version,
+                        value=None,
+                        passed=False,
+                        detail={"error": f"{type(exc).__name__}: {exc}"},
                     )
+                )
         return scores
 
     # -- 聚合 ---------------------------------------------------
-    def _totals(self, outputs: list[CaseOutput], scores: list[Score], elapsed: float) -> dict[str, float]:
+    def _totals(
+        self,
+        outputs: list[CaseOutput],
+        scores: list[Score],
+        elapsed: float,
+        sut_elapsed: float,
+        score_elapsed: float,
+    ) -> dict[str, float]:
         totals: dict[str, float] = {}
         for scorer in self.scorers:
             group = [s for s in scores if s.scorer == scorer.name]
@@ -146,4 +163,7 @@ class Runner:
         totals["abstained"] = float(sum(1 for o in outputs if o.answer.abstained))
         totals["cost_cny"] = round(sum(o.cost_cny or 0.0 for o in outputs), 6)
         totals["elapsed_s"] = round(elapsed, 3)
+        # 分段计时：并发改造要看得出时间花在 SUT 还是打分上
+        totals["elapsed_sut_s"] = round(sut_elapsed, 3)
+        totals["elapsed_score_s"] = round(score_elapsed, 3)
         return totals

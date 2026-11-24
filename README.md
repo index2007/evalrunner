@@ -2,7 +2,7 @@
 
 轻量级 LLM 评测/回归工具：JSONL 用例 → 多 scorer 打分 → SQLite 落库 → 与基线 diff 出退化清单。
 
-**状态：D1 契约层 + D2 四个 scorer + D3 Runner/SQLite + D4 diff/报告 完成（267 条离线测试 + 3 条真实 API 冒烟全绿）。下一站 D5 人工校准实验。**
+**状态：D1–D5 完成（契约、四个 scorer、Runner/SQLite、diff/报告、校准实验）+ D6 的 HTTP 适配器与工程欠账 B.1–B.3（277 条离线测试 + 3 条真实 API 冒烟全绿）。下一步：B.4、第二被测对象（需求已交付独立工作区）、D7 文档与演示。**
 
 首个被测对象（SUT）是 `oncall-copilot`（只读，通过 HTTP 或结果文件交互，不共享代码与 venv）。
 
@@ -36,7 +36,8 @@
   --ids datasets/case_ids.txt
 
 # 跑一次评测：replay oncall 的 --dump-results，四个 scorer 打分，落 SQLite
-# 冷跑约 32 s；同输入重跑 0.2 s（缓存全命中）
+# 全冷约 11 s（4 worker：embedding 2.2 s + judge 7 s）；同输入重跑 0.01 s（缓存全命中）
+# --max-workers 同时管 SUT 与打分；1 为串行（对照用）
 .\.venv\Scripts\python.exe -m evalrunner run `
   --dataset datasets/oncall_cases.jsonl --sut oncall-replay `
   --results ..\default-workspace\oncall-copilot\eval\results_d7.jsonl --variant full `
@@ -110,6 +111,8 @@ judge 缓存 key = `sha256(model | prompt_version | scorer_version | gold | cand
 2. 3 次重复、20 条的统计力很弱：8/20 的 95% 区间大致 0.19–0.64，只能当方向。
 3. 只测了 glm-5.3-flash + 当前 prompt 模板；换模型或改模板必须重测。
 4. 语义分测的是"改写相似"，不是"结论一致"（否定句 0.8695 高于同义改写 0.7057）。
+5. **两次独立冷跑之间不可比**：judge 每次真调会翻档（D5 实测 20 条翻 8 条）。要判断"改动有没有让结果变差"，
+   先固定缓存或用同一份热缓存跑两遍——B.3.2 的并发验收就是靠"同缓存换 worker 数 diff 为 0"。
 
 ## 目录
 
@@ -123,7 +126,7 @@ src/       evalrunner/
              sut.py sut_http.py provenance.py runner.py store.py diff.py report.py calibration.py
              clients/   embed.py（远程 embedding）judge.py（GLM）
              scorers/   keyword.py semantic.py judge.py abstain.py
-tests/     267 条离线 + 3 live + fixtures/cases_mini.jsonl
+tests/     277 条离线 + 3 live + fixtures/cases_mini.jsonl
 runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建）
 ```
 
@@ -134,9 +137,9 @@ runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建
 | 五个模型 + 校验 | `src/evalrunner/models.py` | 序列化往返、拒绝空 case_id/空 expected、拒绝未知字段 |
 | Scorer 协议 | `src/evalrunner/protocol.py` | 运行时 `isinstance` 检查，缺 version 不算 scorer |
 | 文本标准化 + 关键词匹配 | `src/evalrunner/text.py` | 15 条边界测试；gold 自命中 37/40（下限 36 已钉进测试） |
-| 两个缓存（embedding / judge） | `src/evalrunner/cache.py` | 只追加；改 model/正文/提示词版本必未命中 |
+| 两个缓存（embedding / judge） | `src/evalrunner/cache.py` | 只追加；改 model/正文/提示词版本必未命中；读/写/计数持锁，判分线程池可并发（B.3.2） |
 | 远程 embedding 客户端 | `src/evalrunner/clients/embed.py` | 批量、去重、4xx 不重试、5xx 重试、跨实例复用落盘缓存；`prepare()` 整轮一次预取（37 次请求 → 5 次） |
-| GLM judge 客户端 | `src/evalrunner/clients/judge.py` | JSON 解析容错、空串重试、`max_tokens<512` 直接拒绝 |
+| GLM judge 客户端 | `src/evalrunner/clients/judge.py` | JSON 解析容错、空串重试、`max_tokens<512` 直接拒绝；429 优先 `Retry-After`、否则指数退避 + 抖动 |
 | 四个 scorer | `src/evalrunner/scorers/` | keyword / semantic / judge / abstain_guard；拒答样本只由 `abstain_guard` 判（A.6） |
 | raw→EvalCase 转换 | `src/evalrunner/dataset.py` | 50 条、40 正 10 负、逐字段与 raw 一致 |
 | 内容级 dataset_hash | 同上 | 改内容必变；改 meta/格式不变；与顺序无关 |
@@ -144,7 +147,7 @@ runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建
 | CLI | `src/evalrunner/cli.py` | `convert`/`run`/`diff`/`calibrate` 全部可用；`--sut` 支持 replay 与 `/v1/ask` SSE |
 | SUT 适配器 | `src/evalrunner/sut.py` | `SUTAdapter` 协议 + `ReplaySUT`（variant 过滤、缺行报错、旧 dump 没有 context_urls） |
 | 溯源装配 | `src/evalrunner/provenance.py` | 缺 git_sha/model/temperature/prompt_version 直接拒绝；每字段标 measured/declared |
-| Runner | `src/evalrunner/runner.py` | SUT 受控并发（峰值可测）、异常重试、墙钟补时、scorer 崩溃不毁运行 |
+| Runner | `src/evalrunner/runner.py` | SUT 与打分都受控并发（峰值可测）、异常重试、墙钟补时、scorer 崩溃不毁运行；`totals` 记分段耗时 |
 | SQLite 三表 | `src/evalrunner/store.py` | 单事务写入、`run_id` 重复拒绝、按 run 查 150 行逐条分数 |
 | baseline diff | `src/evalrunner/diff.py` | 五类变化（改善/退化/不适用/新增/消失）+ `dataset_mismatch` 警告；17 条测试 |
 | 双格式报告 | `src/evalrunner/report.py` | run/diff 各出 Markdown + JSON；13 条测试；缺键渲染 `—` 不炸 |

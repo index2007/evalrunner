@@ -362,7 +362,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--env-file", type=Path, default=Path(".secrets/evalrunner.env"))
     p_run.add_argument("--oncall-env-file", help="可选：再叠加 oncall 的 env（仅补缺键）")
     p_run.add_argument("--threshold", type=float, default=0.70, help="语义 scorer 判定阈值")
-    p_run.add_argument("--max-workers", type=int, default=4)
+    p_run.add_argument("--max-workers", type=int, default=4, help="SUT 与打分的并发上限；1 为串行")
     p_run.add_argument("--retries", type=int, default=1)
     p_run.add_argument("--run-id", help="自定义 run_id；默认 <时间戳>-<sut>-<git_sha[:7]>")
     p_run.add_argument("--judge-model")
@@ -403,6 +403,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Windows 控制台默认 cp936：报告里的「¥」和中文会直接 UnicodeEncodeError，先统一成 UTF-8
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     parser = build_parser()
     args = parser.parse_args(argv)
     try:

@@ -1,15 +1,20 @@
-"""GLM judge 客户端：结构化输出、缓存、单次重试。
+"""GLM judge 客户端：结构化输出、缓存、退避重试。
 
 实测约束（见 docs/D1-契约.md §2.1）：
 - 模型始终思考，不能关；`reasoning_effort="low"` 把推理压到个位数 token；
 - max_tokens 低于 512 时思考会吃光预算、content 返回空串且不报错——所以空串按失败处理；
 - 用 `response_format=json_object` 拿合法 JSON，但仍容忍代码块包裹。
+
+并发（B.3 第二步）：判分线程池会同时调用 judge。`requests` 计数持锁；
+429/5xx 按 Retry-After 或指数退避（0.5s 起翻倍、上限 8s）等待，抖动 ≤25%，避免 4 个 worker 同步撞限流。
 """
 
 from __future__ import annotations
 
 import json
+import random
 import re
+import threading
 import time
 import urllib.error
 
@@ -25,7 +30,22 @@ class JudgeError(RuntimeError):
 
 
 class JudgeTransient(JudgeError):
-    """可重试的失败：429、5xx、网络抖动。"""
+    """可重试的失败：429、5xx、网络抖动。retry_after 来自服务端响应头（秒）。"""
+
+    def __init__(self, message: str, *, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _retry_after(exc: urllib.error.HTTPError) -> float | None:
+    headers = getattr(exc, "headers", None) or getattr(exc, "hdrs", None)
+    if not headers:
+        return None
+    try:
+        seconds = float(headers.get("Retry-After"))
+    except (TypeError, ValueError):
+        return None
+    return seconds if seconds > 0 else None
 
 
 def parse_verdict(content: str) -> tuple[str, str]:
@@ -65,7 +85,7 @@ class JudgeClient:
         max_tokens: int = 512,
         reasoning_effort: str = "low",
         timeout: float = 90.0,
-        max_attempts: int = 2,
+        max_attempts: int = 3,
         post: PostJson | None = None,
     ) -> None:
         if max_tokens < 512:
@@ -82,6 +102,7 @@ class JudgeClient:
         self.max_attempts = max_attempts
         self._post = post or post_json
         self.requests = 0
+        self._requests_lock = threading.Lock()
 
     def judge(self, cache_key: str, prompt: str) -> dict:
         entry = self.cache.get(cache_key)
@@ -89,12 +110,14 @@ class JudgeClient:
             return {**entry, "cache_hit": True}
 
         last_error: Exception | None = None
-        for _ in range(self.max_attempts):
+        for attempt in range(self.max_attempts):
             try:
                 content, usage, latency_ms = self._complete(prompt)
             except JudgeTransient as exc:
                 last_error = exc
-                continue  # 429/5xx/网络：换一次再试
+                if attempt + 1 < self.max_attempts:
+                    self._backoff(attempt, exc.retry_after)
+                continue  # 429/5xx/网络：退避后再试
             try:
                 verdict, reason = parse_verdict(content)
             except JudgeError as exc:
@@ -115,6 +138,14 @@ class JudgeClient:
             return {**entry, "cache_hit": False}
         raise JudgeError(str(last_error) if last_error else "judge 调用失败")
 
+    def _backoff(self, attempt: int, retry_after: float | None) -> None:
+        """429 优先听服务端的 Retry-After；没给就指数退避 + 抖动，避免 worker 同步撞墙。"""
+        if retry_after is not None:
+            time.sleep(retry_after)
+            return
+        delay = min(8.0, 0.5 * (2**attempt))
+        time.sleep(delay + random.uniform(0.0, min(1.0, delay * 0.25)))
+
     def _complete(self, prompt: str) -> tuple[str, dict, float]:
         payload = {
             "model": self.model,
@@ -125,15 +156,17 @@ class JudgeClient:
             "response_format": {"type": "json_object"},
         }
         headers = {"Authorization": "Bearer " + self.api_key, "Content-Type": "application/json"}
-        self.requests += 1
+        with self._requests_lock:
+            self.requests += 1
         started = time.perf_counter()
         try:
             body = self._post(self.base_url + "/chat/completions", payload, headers, self.timeout)
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:300]
             if exc.code == 429 or exc.code >= 500:
-                time.sleep(1)
-                raise JudgeTransient(f"judge HTTP {exc.code}：{detail}") from exc
+                raise JudgeTransient(
+                    f"judge HTTP {exc.code}：{detail}", retry_after=_retry_after(exc)
+                ) from exc
             raise JudgeError(f"judge HTTP {exc.code}（不重试，检查 key/模型名）：{detail}") from exc
         except (urllib.error.URLError, TimeoutError) as exc:
             raise JudgeTransient(f"judge 网络错误：{exc}") from exc

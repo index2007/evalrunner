@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import math
+import threading
 
 from evalrunner.models import CaseOutput, EvalCase, Score
 from evalrunner.scorers import answer_top1
@@ -35,6 +36,8 @@ class SemanticScorer:
         self.params = {"threshold": threshold, "max_chars": max_chars}
         # 批量预取的文本 → 向量；键是截断后的文本，与缓存键同粒度
         self._prefetched: dict[str, list[float]] = {}
+        # 预取失败时的兜底路径会被多个判分线程同时走到，锁 + 二次检查保证同一文本只发一次
+        self._fetch_lock = threading.Lock()
 
     def prepare(self, cases: list[EvalCase], outputs: list[CaseOutput]) -> None:
         """整轮一次发完所有待 embed 文本：37 条 case 从 37 次请求降到 5 次（按 16 分块）。
@@ -108,11 +111,16 @@ class SemanticScorer:
         return [text[: self.max_chars] for text in [candidate, *terms]]
 
     def _vectors(self, truncated: list[str]) -> list[list[float]]:
-        """优先用预取；缺的文本才发请求（预取失败或未预取时的兜底路径）。"""
-        missing = [text for text in truncated if text not in self._prefetched]
-        if missing:
-            fetched = self.embedder.embed_many(missing)
-            self._prefetched.update(dict(zip(missing, fetched, strict=True)))
+        """优先用预取；缺的文本才发请求（预取失败或未预取时的兜底路径）。
+
+        并发下同一批文本可能被多个线程同时发现"缺失"，所以进锁后要再查一次。
+        """
+        if any(text not in self._prefetched for text in truncated):
+            with self._fetch_lock:
+                missing = [text for text in truncated if text not in self._prefetched]
+                if missing:
+                    fetched = self.embedder.embed_many(missing)
+                    self._prefetched.update(dict(zip(missing, fetched, strict=True)))
         return [self._prefetched[text] for text in truncated]
 
     def _na(self, case: EvalCase, detail: dict) -> Score:

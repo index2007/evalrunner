@@ -2,12 +2,17 @@
 
 不重写文件的原因：Windows 沙箱下"写临时文件再 rename"会被拒（上一轮已踩），
 只追加写没有原子替换问题；同一 key 后写的行覆盖先写的（加载时后者胜出）。
+
+并发：判分线程池会同时读写同一份缓存（B.3 第二步），所以 get/put/stats 全部持锁。
+锁的粒度是整条记录——一次 put 只写一行，持锁时间以微秒计，串行化开销可以忽略；
+换来的是文件不会出现两行交错、命中计数不会丢增量。
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -42,6 +47,7 @@ class JsonlCache:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self._entries: dict[str, dict] = {}
+        self._lock = threading.Lock()
         self.hits = 0
         self.misses = 0
         self._load()
@@ -61,24 +67,28 @@ class JsonlCache:
                 self._entries[key] = entry  # 后者胜出
 
     def get(self, key: str) -> dict | None:
-        entry = self._entries.get(key)
-        if entry is None:
-            self.misses += 1
-            return None
-        self.hits += 1
-        return entry
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                self.misses += 1
+                return None
+            self.hits += 1
+            return entry
 
     def put(self, key: str, payload: dict) -> dict:
         entry = {"k": key, **payload}
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        self._entries[key] = entry
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8", newline="\n") as fh:
+                fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            self._entries[key] = entry
         return entry
 
     @property
     def size(self) -> int:
-        return len(self._entries)
+        with self._lock:
+            return len(self._entries)
 
     def stats(self) -> dict[str, int]:
-        return {"hit": self.hits, "miss": self.misses, "size": self.size}
+        with self._lock:
+            return {"hit": self.hits, "miss": self.misses, "size": len(self._entries)}

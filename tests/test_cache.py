@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 
 from evalrunner.cache import JsonlCache, embed_key, judge_key
 
@@ -78,3 +79,43 @@ def test_keys_are_stored_plaintext_alongside_metadata(tmp_dir):
     entry = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
     assert entry["model"] == "glm-5.3-flash"
     assert entry["prompt_version"] == "abc123"
+
+
+def test_concurrent_puts_do_not_lose_or_tear_entries(tmp_dir):
+    """8 线程各写 20 条：文件行数必须是 160，且每一行都能被 json.loads 解析。"""
+    path = tmp_dir / "c.jsonl"
+    cache = JsonlCache(path)
+
+    def worker(base: int) -> None:
+        for i in range(20):
+            cache.put(f"k{base}-{i}", {"v": base * 100 + i})
+
+    threads = [threading.Thread(target=worker, args=(b,)) for b in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(lines) == 160
+    assert all(json.loads(line)["k"].startswith("k") for line in lines)  # 没有半行交错
+    assert cache.size == 160
+    assert JsonlCache(path).size == 160
+
+
+def test_concurrent_hit_and_miss_counters_are_exact(tmp_dir):
+    cache = JsonlCache(tmp_dir / "c.jsonl")
+    cache.put("hit", {"v": 1})
+
+    def worker() -> None:
+        for _ in range(100):
+            assert cache.get("hit") is not None
+            assert cache.get("miss") is None
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert cache.stats() == {"hit": 800, "miss": 800, "size": 1}

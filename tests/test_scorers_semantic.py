@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import math
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -192,3 +195,30 @@ def test_prepare_failure_falls_back_to_per_case_calls():
     scorer.prepare(cases, outputs)  # 不抛：批量失败留给逐 case 记录
     with pytest.raises(RuntimeError, match="batch down"):
         scorer.score(cases[0], outputs[0])
+
+
+def test_fallback_fetch_is_single_flight_across_threads():
+    """预取失败后 8 个线程同时打分，同一批文本只应该发一次请求（锁 + 二次检查）。"""
+
+    class SlowEmbedder(FakeEmbedder):
+        def __init__(self, vectors):
+            super().__init__(vectors)
+            self.lock = threading.Lock()
+
+        def embed_many(self, texts):
+            with self.lock:
+                self.requests += 1
+                self.batches.append(list(texts))
+            time.sleep(0.02)
+            return [self.vectors[t] for t in texts]
+
+    emb = SlowEmbedder({"答": [1.0, 0.0], "期望": [1.0, 0.0]})
+    scorer = SemanticScorer(emb)
+    cases = [case("期望", case_id=f"c{i}") for i in range(8)]
+    outputs = [output("答", case_id=f"c{i}") for i in range(8)]
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        scores = list(pool.map(lambda pair: scorer.score(*pair), zip(cases, outputs)))
+
+    assert all(s.value == pytest.approx(1.0) for s in scores)
+    assert emb.requests == 1

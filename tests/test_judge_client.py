@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import time
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -131,3 +133,38 @@ def test_request_payload_respects_measured_constraints(tmp_dir):
 def test_small_max_tokens_is_rejected_at_construction(tmp_dir):
     with pytest.raises(ValueError, match="必须 ≥512"):
         make_client(tmp_dir, lambda *a: reply("{}"), max_tokens=128)
+
+
+def test_429_backoff_honours_retry_after_then_grows(tmp_dir, monkeypatch):
+    delays: list[float] = []
+    monkeypatch.setattr(judge_module.time, "sleep", lambda seconds: delays.append(seconds))
+    attempts = []
+
+    def post(url, payload, headers, timeout):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise urllib.error.HTTPError(url, 429, "rate limited", {"Retry-After": "2"}, None)  # type: ignore[arg-type]
+        if len(attempts) == 2:
+            raise urllib.error.HTTPError(url, 429, "rate limited", {}, None)  # type: ignore[arg-type]
+        return reply('{"verdict":"correct","reason":"ok"}')
+
+    result = make_client(tmp_dir, post, max_attempts=3).judge("k6", PROMPT)
+    assert result["verdict"] == "correct"
+    assert len(attempts) == 3
+    assert delays[0] == pytest.approx(2.0)  # 服务端给了 Retry-After 就听它的
+    assert 1.0 <= delays[1] <= 1.3  # 没给就指数退避（1s + ≤25% 抖动）
+
+
+def test_requests_counter_and_cache_are_exact_under_concurrency(tmp_dir):
+    def post(url, payload, headers, timeout):
+        time.sleep(0.02)
+        return reply('{"verdict":"correct","reason":"r"}')
+
+    client = make_client(tmp_dir, post)
+    keys = [f"kc{i}" for i in range(8)]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda key: client.judge(key, PROMPT), keys))
+    assert all(result["verdict"] == "correct" for result in results)
+    assert client.requests == 8
+    assert client.cache.size == 8
+    assert JsonlCache(tmp_dir / "judge.jsonl").size == 8

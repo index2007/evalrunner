@@ -254,3 +254,87 @@ def test_prepare_failure_does_not_abort_the_run():
 
     outcome = Runner(FakeSUT(), [BrokenPreparable()]).run([case("c0")], PROV)
     assert [s.value for s in outcome.scores] == [1.0]
+
+
+# -- 打分并发（B.3 第二步）：判分也走线程池，但顺序与串行一致 -------------------------
+class SecondScorer:
+    name = "second"
+    version = "v1"
+    requires_judge = False
+    requires_embedding = False
+    params = {}
+
+    def score(self, c, output):
+        return Score(case_id=c.case_id, scorer=self.name, version=self.version, value=0.5, passed=False)
+
+
+def test_scoring_uses_concurrency_but_stays_bounded():
+    peak = {"now": 0, "max": 0}
+    lock = threading.Lock()
+
+    class SlowScorer:
+        name = "slow"
+        version = "v1"
+        requires_judge = True
+        requires_embedding = False
+        params = {}
+
+        def score(self, c, output):
+            with lock:
+                peak["now"] += 1
+                peak["max"] = max(peak["max"], peak["now"])
+            time.sleep(0.05)
+            with lock:
+                peak["now"] -= 1
+            return Score(case_id=c.case_id, scorer=self.name, version=self.version, value=1.0, passed=True)
+
+    Runner(FakeSUT(), [SlowScorer()], max_workers=3).run([case(f"c{i}") for i in range(9)], PROV)
+    assert 1 < peak["max"] <= 3
+
+
+def test_scoring_single_worker_stays_serial():
+    peak = {"now": 0, "max": 0}
+    lock = threading.Lock()
+
+    class SlowScorer(SecondScorer):
+        def score(self, c, output):
+            with lock:
+                peak["now"] += 1
+                peak["max"] = max(peak["max"], peak["now"])
+            time.sleep(0.01)
+            with lock:
+                peak["now"] -= 1
+            return super().score(c, output)
+
+    Runner(FakeSUT(), [SlowScorer()], max_workers=1).run([case(f"c{i}") for i in range(4)], PROV)
+    assert peak["max"] == 1
+
+
+def test_concurrent_scoring_keeps_case_and_scorer_order():
+    cases = [case(f"c{i}") for i in range(5)]
+    outcome = Runner(FakeSUT(), [CountingScorer(), SecondScorer()], max_workers=4).run(cases, PROV)
+    expected = [(c.case_id, name) for c in cases for name in ("counting", "second")]
+    assert [(s.case_id, s.scorer) for s in outcome.scores] == expected
+
+
+def test_exceptions_are_isolated_per_case_under_concurrency():
+    class FlakyScorer(SecondScorer):
+        def score(self, c, output):
+            if c.case_id == "c1":
+                raise RuntimeError("judge 崩了")
+            return super().score(c, output)
+
+    outcome = Runner(FakeSUT(), [FlakyScorer()], max_workers=4).run([case(f"c{i}") for i in range(4)], PROV)
+    by_case = {s.case_id: s for s in outcome.scores}
+    assert by_case["c1"].value is None and "judge 崩了" in by_case["c1"].detail["error"]
+    assert [by_case[f"c{i}"].value for i in (0, 2, 3)] == [0.5, 0.5, 0.5]
+
+
+def test_totals_record_phase_timings():
+    outcome = Runner(FakeSUT(delay=0.01), [CountingScorer()], max_workers=2).run(
+        [case(f"c{i}") for i in range(3)], PROV
+    )
+    totals = outcome.record.totals
+    assert totals["elapsed_sut_s"] > 0
+    assert totals["elapsed_score_s"] >= 0
+    assert totals["elapsed_sut_s"] + totals["elapsed_score_s"] <= totals["elapsed_s"] + 0.01
