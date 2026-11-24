@@ -117,9 +117,12 @@ class Runner:
             group = [s for s in scores if s.scorer == scorer.name]
             scored = [s for s in group if s.value is not None]
             passed = sum(1 for s in group if s.passed)
+            # 崩掉的 scorer 没有 value，混进 scored 分母会把 pass_rate 算低，所以单列出来
+            failed = [s for s in group if s.value is None and "error" in s.detail]
             totals[f"{scorer.name}.n"] = float(len(group))
             totals[f"{scorer.name}.scored"] = float(len(scored))
             totals[f"{scorer.name}.passed"] = float(passed)
+            totals[f"{scorer.name}.failed"] = float(len(failed))
             totals[f"{scorer.name}.pass_rate"] = round(passed / len(scored), 4) if scored else 0.0
             totals[f"{scorer.name}.mean_value"] = (
                 round(sum(s.value for s in scored) / len(scored), 4) if scored else 0.0

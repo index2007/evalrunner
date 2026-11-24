@@ -11,7 +11,7 @@ from typing import Any
 
 _DASH = "—"
 _PROVENANCE_LABELS = {"declared": "（人工声明）", "measured": "（实测）"}
-_METRIC_SUFFIXES = {"n", "scored", "passed", "pass_rate", "mean_value"}
+_METRIC_SUFFIXES = {"n", "scored", "passed", "failed", "pass_rate", "mean_value"}
 
 
 def _text(value: Any) -> str:
@@ -125,13 +125,14 @@ def render_run_markdown(record: dict) -> str:
                 _fmt_int(totals.get(f"{name}.n")),
                 _fmt_int(totals.get(f"{name}.scored")),
                 _fmt_int(totals.get(f"{name}.passed")),
+                _fmt_int(totals.get(f"{name}.failed")),
                 _fmt_decimal(totals.get(f"{name}.pass_rate"), 3),
                 _fmt_decimal(totals.get(f"{name}.mean_value"), 3),
             ]
         )
     lines.append(
         _table(
-            ["scorer", "n", "scored", "passed", "pass_rate", "mean_value"],
+            ["scorer", "n", "scored", "passed", "failed", "pass_rate", "mean_value"],
             metric_rows,
         )
         if metric_rows

@@ -135,6 +135,36 @@ def test_scorer_exception_does_not_kill_run():
     assert "RuntimeError" in score.detail["error"]
 
 
+def test_failed_counts_only_crashing_scorers():
+    outcome = Runner(FakeSUT(), [CountingScorer(), ExplodingScorer()]).run([case("c1")], PROV)
+    totals = outcome.record.totals
+    assert totals["exploding.failed"] == 1.0
+    assert totals["counting.failed"] == 0.0
+    assert totals["counting.scored"] == 1.0
+
+
+def test_failed_case_stays_out_of_scored_and_passed():
+    class PartlyBrokenScorer:
+        name = "partly_broken"
+        version = "v1"
+        requires_judge = False
+        requires_embedding = False
+        params = {}
+
+        def score(self, c, output):
+            if c.case_id == "c1":
+                raise RuntimeError("scorer down")
+            return Score(case_id=c.case_id, scorer=self.name, version=self.version, value=1.0, passed=True)
+
+    outcome = Runner(FakeSUT(), [PartlyBrokenScorer()]).run([case("c0"), case("c1")], PROV)
+    totals = outcome.record.totals
+    assert totals["partly_broken.n"] == 2.0
+    assert totals["partly_broken.scored"] == 1.0
+    assert totals["partly_broken.passed"] == 1.0
+    assert totals["partly_broken.failed"] == 1.0
+    assert totals["partly_broken.pass_rate"] == 1.0
+
+
 def test_totals_math():
     class HalfScorer:
         name = "half"

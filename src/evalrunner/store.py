@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 CREATE TABLE IF NOT EXISTS cases (
   run_id TEXT, case_id TEXT, error TEXT, abstained INTEGER,
-  latency_ms REAL, ttft_ms REAL, cost_cny REAL, answer TEXT,
+  latency_ms REAL, ttft_ms REAL, cost_cny REAL, answer TEXT, extra TEXT,
   PRIMARY KEY (run_id, case_id)
 );
 CREATE TABLE IF NOT EXISTS scores (
@@ -47,7 +47,19 @@ class Store:
         self.conn = sqlite3.connect(self.path)
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
+        self._migrate_cases_extra()
         self.conn.commit()
+
+    def _migrate_cases_extra(self) -> None:
+        """建表语句只对新库生效；旧库缺 extra 列时补上，重复打开必须无副作用。"""
+        columns = {row[1] for row in self.conn.execute("PRAGMA table_info(cases)")}
+        if "extra" in columns:
+            return
+        try:
+            self.conn.execute("ALTER TABLE cases ADD COLUMN extra TEXT")
+        except sqlite3.Error as exc:
+            self.conn.close()
+            raise RuntimeError(f"迁移 cases.extra 失败（{self.path}）：{exc}") from exc
 
     def close(self) -> None:
         self.conn.close()
@@ -89,8 +101,8 @@ class Store:
                 ),
             )
             self.conn.executemany(
-                """INSERT INTO cases (run_id, case_id, error, abstained, latency_ms, ttft_ms, cost_cny, answer)
-                   VALUES (?,?,?,?,?,?,?,?)""",
+                """INSERT INTO cases (run_id, case_id, error, abstained, latency_ms, ttft_ms, cost_cny, answer, extra)
+                   VALUES (?,?,?,?,?,?,?,?,?)""",
                 [
                     (
                         record.run_id,
@@ -101,6 +113,7 @@ class Store:
                         o.ttft_ms,
                         o.cost_cny,
                         o.answer.model_dump_json(),
+                        json.dumps(o.extra, ensure_ascii=False),
                     )
                     for o in outcome.outputs
                 ],
@@ -155,9 +168,10 @@ class Store:
                 latency_ms=latency_ms,
                 ttft_ms=ttft_ms,
                 cost_cny=cost_cny,
+                extra=json.loads(extra or "{}"),
             )
-            for case_id, error, latency_ms, ttft_ms, cost_cny, answer in self.conn.execute(
-                "SELECT case_id, error, latency_ms, ttft_ms, cost_cny, answer FROM cases WHERE run_id = ? ORDER BY case_id",
+            for case_id, error, latency_ms, ttft_ms, cost_cny, answer, extra in self.conn.execute(
+                "SELECT case_id, error, latency_ms, ttft_ms, cost_cny, answer, extra FROM cases WHERE run_id = ? ORDER BY case_id",
                 (run_id,),
             )
         ]

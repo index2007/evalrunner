@@ -125,9 +125,28 @@ def test_run_markdown_has_fields_and_provenance_labels():
         assert value in markdown
     assert "deepseek-flash（人工声明）" in markdown
     assert "abc1234（实测）" in markdown
-    assert "| llm_judge | 50 | 48 | 36 | 0.750 | 0.812 |" in markdown
+    # 这份 fixture 是改造前的老 record：totals 里没有 {scorer}.failed，该列渲染成 —，不是 0
+    assert "| llm_judge | 50 | 48 | 36 | — | 0.750 | 0.812 |" in markdown
     assert "1.2346" in markdown
     assert "12.3" in markdown
+
+
+def test_run_markdown_metric_table_has_failed_column():
+    record = _record()
+    record["totals"] = {**record["totals"], "llm_judge.failed": 2}
+
+    markdown = render_run_markdown(record)
+
+    assert "| scorer | n | scored | passed | failed | pass_rate | mean_value |" in markdown
+    assert "| llm_judge | 50 | 48 | 36 | 2 | 0.750 | 0.812 |" in markdown
+
+
+def test_run_markdown_old_record_without_failed_renders_dash():
+    markdown = render_run_markdown(_record())
+
+    assert "| scorer | n | scored | passed | failed | pass_rate | mean_value |" in markdown
+    assert "| llm_judge | 50 | 48 | 36 | — | 0.750 | 0.812 |" in markdown
+    assert "| llm_judge | 50 | 48 | 36 | 0 |" not in markdown
 
 
 def test_run_markdown_tolerates_missing_keys():

@@ -144,3 +144,131 @@ def test_json_columns_are_text_not_pickled(tmp_dir, outcome):
         row = store.conn.execute("SELECT scorer_params, totals FROM runs").fetchone()
     assert isinstance(row[0], str) and row[0].startswith("{")
     assert isinstance(row[1], str) and "half.pass_rate" in row[1]
+
+
+OLD_SCHEMA_WITHOUT_EXTRA = """
+CREATE TABLE runs (
+  run_id TEXT PRIMARY KEY, created_at TEXT, sut TEXT, sut_params TEXT,
+  git_sha TEXT, dataset_hash TEXT, model TEXT, judge_model TEXT,
+  temperature REAL, prompt_version TEXT, scorer_versions TEXT,
+  scorer_params TEXT, provenance_sources TEXT, n_cases INTEGER, n_errors INTEGER,
+  cost_cny REAL, totals TEXT
+);
+CREATE TABLE cases (
+  run_id TEXT, case_id TEXT, error TEXT, abstained INTEGER,
+  latency_ms REAL, ttft_ms REAL, cost_cny REAL, answer TEXT,
+  PRIMARY KEY (run_id, case_id)
+);
+CREATE TABLE scores (
+  run_id TEXT, case_id TEXT, scorer TEXT, version TEXT,
+  value REAL, passed INTEGER, detail TEXT,
+  PRIMARY KEY (run_id, case_id, scorer)
+);
+"""
+
+
+def make_old_db(path):
+    """手工建一个没有 cases.extra 列的旧库，并留一行旧数据。"""
+    conn = sqlite3.connect(path)
+    conn.executescript(OLD_SCHEMA_WITHOUT_EXTRA)
+    conn.execute(
+        """INSERT INTO runs (run_id, created_at, sut, sut_params, git_sha, dataset_hash,
+               model, judge_model, temperature, prompt_version, scorer_versions,
+               scorer_params, provenance_sources, n_cases, n_errors, cost_cny, totals)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            "run-old",
+            "2024-01-01T00:00:00+00:00",
+            "fake-sut",
+            "{}",
+            "c1f712e" + "0" * 33,
+            "c4ac9c52",
+            "deepseek-flash",
+            "glm-5.3-flash",
+            0.0,
+            "p7f3a91c2e8b",
+            "{}",
+            "{}",
+            "{}",
+            1,
+            0,
+            0.0,
+            "{}",
+        ),
+    )
+    conn.execute(
+        """INSERT INTO cases (run_id, case_id, error, abstained, latency_ms, ttft_ms, cost_cny, answer)
+           VALUES (?,?,?,?,?,?,?,?)""",
+        (
+            "run-old",
+            "c0",
+            None,
+            0,
+            12.5,
+            3.0,
+            0.0,
+            '{"units": [], "citations": [], "retrieved_urls": [], "context_urls": [], "abstained": false, "text": ""}',
+        ),
+    )
+    conn.commit()
+    conn.close()
+    return path
+
+
+def test_extra_roundtrips(tmp_dir, outcome):
+    outcome.outputs[0].extra = {"row_id": "r1", "rerank_top1": 0.88}
+    with Store(tmp_dir / "eval.db") as store:
+        store.save_run(outcome)
+        loaded = store.load_run("run-1")
+    assert loaded.outputs[0].case_id == "c0"
+    assert loaded.outputs[0].extra == {"row_id": "r1", "rerank_top1": 0.88}
+
+
+def test_empty_extra_reads_back_as_empty_dict(tmp_dir, outcome):
+    with Store(tmp_dir / "eval.db") as store:
+        store.save_run(outcome)
+        loaded = store.load_run("run-1")
+    assert [o.extra for o in loaded.outputs] == [{}, {}, {}]
+
+
+def test_extra_column_is_never_null_and_sits_after_answer(tmp_dir, outcome):
+    with Store(tmp_dir / "eval.db") as store:
+        store.save_run(outcome)
+        columns = [r[1] for r in store.conn.execute("PRAGMA table_info(cases)")]
+        stored = [r[0] for r in store.conn.execute("SELECT extra FROM cases")]
+    assert columns.index("extra") == columns.index("answer") + 1
+    assert stored == ["{}", "{}", "{}"]
+
+
+def test_old_database_is_migrated(tmp_dir):
+    path = make_old_db(tmp_dir / "old.db")
+    with Store(path) as store:
+        columns = [r[1] for r in store.conn.execute("PRAGMA table_info(cases)")]
+        loaded = store.load_run("run-old")
+    assert "extra" in columns
+    assert loaded.outputs[0].case_id == "c0"
+    assert loaded.outputs[0].extra == {}
+    assert loaded.outputs[0].latency_ms == 12.5
+
+
+def test_reopening_old_database_is_idempotent(tmp_dir):
+    path = make_old_db(tmp_dir / "old.db")
+    with Store(path) as store:
+        assert store.count("cases") == 1
+    with Store(path) as store:
+        columns = [r[1] for r in store.conn.execute("PRAGMA table_info(cases)")]
+        assert columns.count("extra") == 1
+        assert store.load_run("run-old").outputs[0].extra == {}
+
+
+def test_case_columns_stay_aligned(tmp_dir, outcome):
+    first, second = outcome.outputs[0], outcome.outputs[1]
+    first.latency_ms, first.ttft_ms, first.error, first.answer.text = 11.5, 1.5, "err-a", "first"
+    second.latency_ms, second.ttft_ms, second.error, second.answer.text = 22.5, 2.5, None, "second"
+    with Store(tmp_dir / "eval.db") as store:
+        store.save_run(outcome)
+        loaded = {o.case_id: o for o in store.load_run("run-1").outputs}
+    assert loaded["c0"].latency_ms == 11.5 and loaded["c0"].ttft_ms == 1.5
+    assert loaded["c0"].error == "err-a" and loaded["c0"].answer.text == "first"
+    assert loaded["c1"].latency_ms == 22.5 and loaded["c1"].ttft_ms == 2.5
+    assert loaded["c1"].error is None and loaded["c1"].answer.text == "second"
