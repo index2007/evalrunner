@@ -18,8 +18,8 @@ from evalrunner.store import Store
 VALUE_DELTA = 0.05
 EPS = 1e-9
 
-Kind = Literal["improved", "regressed", "added", "removed"]
-Note = Literal["passed_flip", "value_only", "now_scored"]
+Kind = Literal["improved", "regressed", "added", "removed", "unscored"]
+Note = Literal["passed_flip", "value_only", "now_scored", "now_unscored"]
 Pair = tuple[str, str]
 
 
@@ -49,6 +49,7 @@ class Summary(TypedDict):
     regressed: int
     added: int
     removed: int
+    unscored: int
     unchanged: int
 
 
@@ -101,6 +102,7 @@ def diff_runs(store: Store, baseline_id: str, candidate_id: str) -> DiffResult:
         "regressed": counts["regressed"],
         "added": counts["added"],
         "removed": counts["removed"],
+        "unscored": counts["unscored"],
         "unchanged": unchanged,
     }
 
@@ -119,20 +121,24 @@ def diff_runs(store: Store, baseline_id: str, candidate_id: str) -> DiffResult:
 
 
 def _compare_scored(pair: Pair, old: Score, new: Score) -> Change | None:
-    """两侧都有这一对时判 improved/regressed；返回 None 表示计入 unchanged。
+    """两侧都有这一对时判 improved/regressed/unscored；返回 None 表示计入 unchanged。
 
-    优先级：passed 翻转 > 一侧缺 value > value 幅度。passed 翻转是最硬的信号，
-    即使另一侧缺 value 也按翻转算——否则 candidate 的 scorer 崩了（passed=False）
-    会被 now_scored 误报成"改善"。
+    优先级：candidate 侧变不适用 > passed 翻转 > 一侧缺 value > value 幅度。
+    candidate 侧 value 变成 None 说明该 scorer 在这个用例上不再适用（如 A.6 拒答口径），
+    既不是改善也不是退化，单列 unscored；否则它会被旧逻辑按 baseline 的 passed 判成 regressed。
     """
+    old_value, new_value = old.value, new.value
+    if new_value is None:
+        # candidate 侧没有分数：两侧都缺 → 未变；只有 baseline 有 → 该 scorer 不再适用。
+        if old_value is None:
+            return None
+        return _change(pair, "unscored", old, new, "now_unscored")
     if old.passed != new.passed:
         return _change(pair, "improved" if new.passed else "regressed", old, new, "passed_flip")
-    if old.value is None and new.value is None:
-        return None
-    if old.value is None or new.value is None:
-        scored = new if old.value is None else old
-        return _change(pair, "improved" if scored.passed else "regressed", old, new, "now_scored")
-    delta = new.value - old.value
+    if old_value is None:
+        # 新增判定（now_scored）沿用既有口径：按 candidate 的 passed 记改善/退化，报告层单列。
+        return _change(pair, "improved" if new.passed else "regressed", old, new, "now_scored")
+    delta = new_value - old_value
     if abs(delta) >= VALUE_DELTA - EPS:
         return _change(pair, "improved" if delta > 0 else "regressed", old, new, "value_only")
     return None

@@ -2,7 +2,7 @@
 
 轻量级 LLM 评测/回归工具：JSONL 用例 → 多 scorer 打分 → SQLite 落库 → 与基线 diff 出退化清单。
 
-**状态：D1 契约层 + D2 四个 scorer + D3 Runner/SQLite + D4 diff/报告 完成（244 条离线测试 + 3 条真实 API 冒烟全绿）。下一站 D5 人工校准实验。**
+**状态：D1 契约层 + D2 四个 scorer + D3 Runner/SQLite + D4 diff/报告 完成（260 条离线测试 + 3 条真实 API 冒烟全绿）。下一站 D5 人工校准实验。**
 
 首个被测对象（SUT）是 `oncall-copilot`（只读，通过 HTTP 或结果文件交互，不共享代码与 venv）。
 
@@ -52,7 +52,7 @@
   --base-url http://127.0.0.1:8017 --resolve-hits `
   --dump runs/http_dump.jsonl --dump-variant http ...
 
-# 与基线对比：四类变化（改善 / 退化 / 新增 / 消失），出 diff.md + diff.json
+# 与基线对比：五类变化（改善 / 退化 / 变为不适用 / 新增 / 消失），出 diff.md + diff.json
 # --fail-on-regression 时有退化退出码 3（CI 用）
 .\.venv\Scripts\python.exe -m evalrunner diff `
   --baseline <run_id> --candidate <run_id> `
@@ -122,7 +122,7 @@ src/       evalrunner/
              sut.py sut_http.py provenance.py runner.py store.py diff.py report.py calibration.py
              clients/   embed.py（远程 embedding）judge.py（GLM）
              scorers/   keyword.py semantic.py judge.py abstain.py
-tests/     244 条离线 + 3 live + fixtures/cases_mini.jsonl
+tests/     260 条离线 + 3 live + fixtures/cases_mini.jsonl
 runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建）
 ```
 
@@ -145,7 +145,7 @@ runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建
 | 溯源装配 | `src/evalrunner/provenance.py` | 缺 git_sha/model/temperature/prompt_version 直接拒绝；每字段标 measured/declared |
 | Runner | `src/evalrunner/runner.py` | SUT 受控并发（峰值可测）、异常重试、墙钟补时、scorer 崩溃不毁运行 |
 | SQLite 三表 | `src/evalrunner/store.py` | 单事务写入、`run_id` 重复拒绝、按 run 查 150 行逐条分数 |
-| baseline diff | `src/evalrunner/diff.py` | 四类变化（改善/退化/新增/消失）+ `dataset_mismatch` 警告；15 条测试 |
+| baseline diff | `src/evalrunner/diff.py` | 五类变化（改善/退化/不适用/新增/消失）+ `dataset_mismatch` 警告；17 条测试 |
 | 双格式报告 | `src/evalrunner/report.py` | run/diff 各出 Markdown + JSON；13 条测试；缺键渲染 `—` 不炸 |
 | `diff` 子命令 | `src/evalrunner/cli.py` | `--fail-on-regression` 退 3；`run` 同时落 `eval.db` + `run.md` + `run.json` |
 

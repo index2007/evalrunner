@@ -195,6 +195,7 @@ def render_diff_markdown(diff: Mapping[str, Any]) -> str:
         _fmt_int(summary.get("n_changes")),
         _fmt_int(summary.get("improved")),
         _fmt_int(summary.get("regressed")),
+        _fmt_int(summary.get("unscored")),
         _fmt_int(summary.get("added")),
         _fmt_int(summary.get("removed")),
         _fmt_int(summary.get("unchanged")),
@@ -204,7 +205,7 @@ def render_diff_markdown(diff: Mapping[str, Any]) -> str:
         "## 结论",
         "",
         table(
-            ["用例数", "变化", "改善", "退化", "新增", "消失", "未变"],
+            ["用例数", "变化", "改善", "退化", "不适用", "新增", "消失", "未变"],
             [summary_row],
         ),
     ]
@@ -224,10 +225,12 @@ def render_diff_markdown(diff: Mapping[str, Any]) -> str:
     ]
     added = [change for change in changes if change.get("kind") == "added"]
     removed = [change for change in changes if change.get("kind") == "removed"]
+    unscored = [change for change in changes if change.get("kind") == "unscored"]
 
     lines += ["", "## 退化", "", _changestable(regressed)]
     lines += ["", "## 改善", "", _changestable(improved)]
     lines += ["", "## 新获得的判定（不算改善）", "", _changestable(gained)]
+    lines += ["", "## 变为不适用（不算退化）", "", _changestable(unscored)]
     lines += ["", "## 新增用例", "", _casetable(added)]
     lines += ["", "## 消失用例", "", _casetable(removed)]
 
@@ -238,7 +241,8 @@ def render_diff_markdown(diff: Mapping[str, Any]) -> str:
         "- `passed_flip`：passed 发生翻转；False→True 记为改善，True→False 记为退化。",
         "- `value_only`：passed 未变，value 变化 ≥ 0.05。",
         "- `now_scored`：一侧 value 为 `—`、另一侧有值；单列为「新获得的判定」，不计入改善。",
-        "- 分类顺序：pass 翻转优先，其次看 value 变化是否 ≥ 0.05。",
+        "- `now_unscored`：candidate 侧 value 变为 `—`（该 scorer 不再适用，如拒答口径调整）；单列为「变为不适用」，不计入退化。",
+        "- 分类顺序：candidate 变不适用 > pass 翻转 > value 幅度 ≥ 0.05。",
     ]
     return "\n".join(lines)
 

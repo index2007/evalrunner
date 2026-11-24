@@ -187,6 +187,19 @@ def _cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _diff_outputs(out: Path) -> tuple[Path, Path]:
+    """--out 既可给目录（写 <dir>/diff.md + diff.json），也可给文件（同名 .json）。
+
+    与 `run` 的 --out 口径对齐：那边是目录，这里以前只认文件，传目录会去写一个同名文件，
+    目录已存在时直接 PermissionError。
+    """
+    if out.is_dir() or out.suffix == "":
+        out.mkdir(parents=True, exist_ok=True)
+        return out / "diff.md", out / "diff.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    return out, out.with_suffix(".json")
+
+
 def _cmd_diff(args: argparse.Namespace) -> int:
     with Store(args.db) as store:
         candidate = args.candidate
@@ -198,17 +211,16 @@ def _cmd_diff(args: argparse.Namespace) -> int:
             candidate = others[-1]
         result = diff_runs(store, args.baseline, candidate)
 
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    json_path = out.with_suffix(".json")
-    out.write_text(render_diff_markdown(result), encoding="utf-8")
+    md_path, json_path = _diff_outputs(Path(args.out))
+    md_path.write_text(render_diff_markdown(result), encoding="utf-8")
     json_path.write_text(render_diff_json(result), encoding="utf-8")
 
     summary = result["summary"]
     print(f"baseline: {args.baseline}  ->  candidate: {candidate}")
     print(
         f"improved={summary['improved']}  regressed={summary['regressed']}  "
-        f"added={summary['added']}  removed={summary['removed']}  unchanged={summary['unchanged']}"
+        f"unscored={summary['unscored']}  added={summary['added']}  "
+        f"removed={summary['removed']}  unchanged={summary['unchanged']}"
     )
     for change in result["changes"]:
         if change["kind"] == "regressed":
@@ -216,7 +228,7 @@ def _cmd_diff(args: argparse.Namespace) -> int:
                 f"  REGRESSED {change['case_id']}  {change['scorer']}"
                 f"  {change['baseline_value']} -> {change['candidate_value']}"
             )
-    print(f"md: {out}  json: {json_path}")
+    print(f"md: {md_path}  json: {json_path}")
     if args.fail_on_regression and summary["regressed"]:
         return EXIT_REGRESSION
     return 0

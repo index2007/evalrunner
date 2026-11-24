@@ -183,15 +183,18 @@ def test_delta_at_threshold_survives_float_error(tmp_dir):
     assert change["note"] == "value_only"
 
 
-def test_passed_flip_wins_when_value_missing(tmp_dir):
-    # candidate 的 scorer 崩了（value=None, passed=False），不能被 now_scored 报成改善。
+def test_becoming_unscored_wins_when_value_missing(tmp_dir):
+    # B.6 改口径：candidate 侧 value 变成 None = 该 scorer 不再适用（或崩了），记 unscored，
+    # 不能按 baseline 的 passed 报成退化，也不能被 now_scored 报成改善。
     baseline = _outcome("b", [_score("c1", value=0.9, passed=True)])
     candidate = _outcome("c", [_score("c1", value=None, passed=False)])
     with _store(tmp_dir, baseline, candidate) as store:
         result = diff_runs(store, "b", "c")
     (change,) = result["changes"]
-    assert change["kind"] == "regressed"
-    assert change["note"] == "passed_flip"
+    assert change["kind"] == "unscored"
+    assert change["note"] == "now_unscored"
+    assert result["summary"]["regressed"] == 0
+    assert result["summary"]["unscored"] == 1
 
 
 def test_no_dataset_mismatch_when_hashes_match(tmp_dir):
@@ -244,10 +247,11 @@ def test_summary_matches_changes_in_fixed_scenario(tmp_dir):
         "regressed": 1,
         "added": 1,
         "removed": 0,
+        "unscored": 0,
         "unchanged": 0,
     }
     assert summary["n_changes"] == len(changes)
-    for kind in ("improved", "regressed", "added", "removed"):
+    for kind in ("improved", "regressed", "added", "removed", "unscored"):
         assert summary[kind] == counts[kind]
 
 
@@ -307,3 +311,16 @@ def test_run_metadata_fields(tmp_dir):
     assert result["candidate"]["run_id"] == "c"
     assert result["candidate"]["git_sha"] == "sha-cand"
     assert result["candidate"]["model"] == "deepseek-pro"
+
+def test_becoming_unscored_is_not_a_regression(tmp_dir):
+    # B.6：candidate 侧 value 变成 None（scorer 不再适用）不是退化，应单独记 unscored。
+    baseline = _outcome("b", [_score("c1", value=0.4, passed=False)])
+    candidate = _outcome("c", [_score("c1", value=None, passed=False)])
+    with _store(tmp_dir, baseline, candidate) as store:
+        result = diff_runs(store, "b", "c")
+    (change,) = result["changes"]
+    assert change["kind"] == "unscored"
+    assert change["note"] == "now_unscored"
+    assert change["baseline_value"] == 0.4 and change["candidate_value"] is None
+    assert result["summary"]["regressed"] == 0
+    assert result["summary"]["unscored"] == 1

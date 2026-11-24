@@ -101,3 +101,33 @@ def test_missing_results_exits_two(workspace, capsys):
     del args[idx:idx + 2]
     assert main(args + ["--variant", "full"]) == 2
     assert "--results" in capsys.readouterr().err
+
+def test_diff_out_directory_writes_both_files(tmp_dir):
+    # B.6：run 的 --out 是目录，diff 以前把目录当文件写，抛 PermissionError。
+    from datetime import datetime, timezone
+
+    from evalrunner.models import RunRecord, Score
+    from evalrunner.runner import RunOutcome
+
+    def record(run_id: str) -> RunRecord:
+        return RunRecord(
+            run_id=run_id,
+            created_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc),
+            sut="fake",
+            git_sha="sha",
+            dataset_hash="h",
+            model="m",
+            judge_model="j",
+            temperature=0.0,
+            prompt_version="p",
+            n_cases=1,
+        )
+
+    db = tmp_dir / "eval.db"
+    with Store(db) as store:
+        store.save_run(RunOutcome(record=record("b"), outputs=[], scores=[Score(case_id="c1", scorer="kw", version="v1", value=0.2, passed=False)]))
+        store.save_run(RunOutcome(record=record("c"), outputs=[], scores=[Score(case_id="c1", scorer="kw", version="v1", value=0.8, passed=True)]))
+    out_dir = tmp_dir / "reports"
+    assert main(["diff", "--baseline", "b", "--candidate", "c", "--db", str(db), "--out", str(out_dir)]) == 0
+    assert (out_dir / "diff.md").exists()
+    assert (out_dir / "diff.json").exists()
