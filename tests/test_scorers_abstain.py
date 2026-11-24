@@ -86,3 +86,11 @@ def test_scorer_versions_are_bumped():
     assert SemanticScorer.version == "v2"
     assert JudgeScorer.version == "v2"
     assert AbstainScorer.version == "v1"
+
+
+# -- P1-1：params 是共享只读映射，任何实例都改不动它 ---------------------------------------------------
+@pytest.mark.parametrize("scorer", [KeywordScorer(), AbstainScorer()])
+def test_params_mapping_is_readonly(scorer):
+    with pytest.raises(TypeError):
+        scorer.params["threshold"] = 0.5
+    assert dict(scorer.params) == {}

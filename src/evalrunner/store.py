@@ -140,7 +140,7 @@ class Store:
         if row is None:
             raise KeyError(f"没有这个 run：{run_id}")
         columns = [c[0] for c in self.conn.execute("SELECT * FROM runs LIMIT 0").description]
-        data = dict(zip(columns, row))
+        data = dict(zip(columns, row, strict=True))
         record = RunRecord(
             run_id=data["run_id"],
             created_at=data["created_at"],

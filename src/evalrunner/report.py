@@ -1,13 +1,16 @@
 """报告渲染：把 plain dict 渲染为 Markdown / JSON 文本。
 
-纯函数、只依赖标准库，让 CLI 与测试都不必 import Store；同一份输入也能直接喂给
+纯函数，只依赖标准库与同包的 mdtable，让 CLI 与测试都不必 import Store；同一份输入也能直接喂给
 其它前端。字段缺失一律渲染成 ``—``，因为历史 run 不一定有全部字段。
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
+
+from evalrunner.mdtable import cell, fmt_num, table
 
 _DASH = "—"
 _PROVENANCE_LABELS = {"declared": "（人工声明）", "measured": "（实测）"}
@@ -18,36 +21,21 @@ def _text(value: Any) -> str:
     return _DASH if value is None else str(value)
 
 
-def _cell(value: Any) -> str:
-    """表格单元格：转义竖线并压掉换行，避免破坏 Markdown 表格结构。"""
-    return _text(value).replace("|", "\\|").replace("\n", " ")
-
-
 def _fmt_decimal(value: Any, digits: int) -> str:
     if value is None:
         return _DASH
     try:
         return f"{float(value):.{digits}f}"
     except (TypeError, ValueError):
-        return _cell(value)
+        return cell(value)
 
 
 def _fmt_int(value: Any) -> str:
-    if value is None:
-        return _DASH
+    """计数列：SQLite 把 totals 读成 REAL（50.0），先取整再交给 fmt_num，避免 50.000。"""
     try:
-        return str(int(value))
+        return fmt_num(int(value))
     except (TypeError, ValueError):
-        return _cell(value)
-
-
-def _table(header: list[str], rows: list[list[Any]]) -> str:
-    lines = [
-        "| " + " | ".join(header) + " |",
-        "|" + "|".join(["---"] * len(header)) + "|",
-    ]
-    lines.extend("| " + " | ".join(_cell(value) for value in row) + " |" for row in rows)
-    return "\n".join(lines)
+        return fmt_num(value)
 
 
 def _scorer_names(totals: dict[str, Any]) -> list[str]:
@@ -72,19 +60,19 @@ def _change_row(change: dict) -> list[Any]:
     ]
 
 
-def _changes_table(items: list[dict]) -> str:
+def _changestable(items: list[dict]) -> str:
     if not items:
         return "（无）"
-    return _table(
+    return table(
         ["case_id", "scorer", "baseline", "candidate", "note"],
         [_change_row(item) for item in items],
     )
 
 
-def _case_table(items: list[dict]) -> str:
+def _casetable(items: list[dict]) -> str:
     if not items:
         return "（无）"
-    return _table(
+    return table(
         ["case_id", "scorer"],
         [[item.get("case_id"), item.get("scorer")] for item in items],
     )
@@ -99,7 +87,7 @@ def render_run_markdown(record: dict) -> str:
     totals = record.get("totals") or {}
     provenance = record.get("provenance_sources") or {}
 
-    lines = [f"# 评测报告：{_cell(record.get('run_id'))}", "", "## 溯源", ""]
+    lines = [f"# 评测报告：{cell(record.get('run_id'))}", "", "## 溯源", ""]
     provenance_rows: list[list[Any]] = []
     for field in (
         "sut",
@@ -112,9 +100,10 @@ def render_run_markdown(record: dict) -> str:
         "created_at",
     ):
         value = _text(record.get(field))
-        label = _PROVENANCE_LABELS.get(provenance.get(field))
+        key = provenance.get(field)
+        label = _PROVENANCE_LABELS.get(key) if isinstance(key, str) else None
         provenance_rows.append([field, f"{value}{label}" if label else value])
-    lines.append(_table(["字段", "值"], provenance_rows))
+    lines.append(table(["字段", "值"], provenance_rows))
 
     lines += ["", "## 指标", ""]
     metric_rows: list[list[Any]] = []
@@ -131,7 +120,7 @@ def render_run_markdown(record: dict) -> str:
             ]
         )
     lines.append(
-        _table(
+        table(
             ["scorer", "n", "scored", "passed", "failed", "pass_rate", "mean_value"],
             metric_rows,
         )
@@ -181,7 +170,7 @@ def render_run_json(record: dict, scores: list[dict]) -> str:
     )
 
 
-def render_diff_markdown(diff: dict) -> str:
+def render_diff_markdown(diff: Mapping[str, Any]) -> str:
     """渲染 baseline → candidate 的退化清单。
 
     ``now_scored`` 单列一节：baseline 为 None 的判定不是改善，混进「改善」会虚报。
@@ -192,12 +181,12 @@ def render_diff_markdown(diff: dict) -> str:
     changes = diff.get("changes") or []
     mismatch = diff.get("dataset_mismatch")
 
-    lines = [f"# 退化对比：{_cell(baseline.get('run_id'))} → {_cell(candidate.get('run_id'))}"]
+    lines = [f"# 退化对比：{cell(baseline.get('run_id'))} → {cell(candidate.get('run_id'))}"]
     if mismatch:
         lines += [
             "",
             "> ⚠️ 两次运行的 dataset_hash 不同："
-            f"{_cell(mismatch.get('baseline_hash'))} → {_cell(mismatch.get('candidate_hash'))}，"
+            f"{cell(mismatch.get('baseline_hash'))} → {cell(mismatch.get('candidate_hash'))}，"
             "对比结果按 case_id 对齐，口径可能有变。",
         ]
 
@@ -214,7 +203,7 @@ def render_diff_markdown(diff: dict) -> str:
         "",
         "## 结论",
         "",
-        _table(
+        table(
             ["用例数", "变化", "改善", "退化", "新增", "消失", "未变"],
             [summary_row],
         ),
@@ -236,11 +225,11 @@ def render_diff_markdown(diff: dict) -> str:
     added = [change for change in changes if change.get("kind") == "added"]
     removed = [change for change in changes if change.get("kind") == "removed"]
 
-    lines += ["", "## 退化", "", _changes_table(regressed)]
-    lines += ["", "## 改善", "", _changes_table(improved)]
-    lines += ["", "## 新获得的判定（不算改善）", "", _changes_table(gained)]
-    lines += ["", "## 新增用例", "", _case_table(added)]
-    lines += ["", "## 消失用例", "", _case_table(removed)]
+    lines += ["", "## 退化", "", _changestable(regressed)]
+    lines += ["", "## 改善", "", _changestable(improved)]
+    lines += ["", "## 新获得的判定（不算改善）", "", _changestable(gained)]
+    lines += ["", "## 新增用例", "", _casetable(added)]
+    lines += ["", "## 消失用例", "", _casetable(removed)]
 
     lines += [
         "",
@@ -254,6 +243,6 @@ def render_diff_markdown(diff: dict) -> str:
     return "\n".join(lines)
 
 
-def render_diff_json(diff: dict) -> str:
+def render_diff_json(diff: Mapping[str, Any]) -> str:
     """diff 的机读原文；形状由 diff 生产者负责，这里不做加工。"""
     return json.dumps(diff, ensure_ascii=False, indent=2)

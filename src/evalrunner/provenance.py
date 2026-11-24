@@ -82,7 +82,10 @@ def read_sidecar(path: str | Path | None) -> dict:
     path = Path(path)
     if not path.exists():
         raise ProvenanceError(f"sidecar 不存在：{path}")
-    return json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ProvenanceError(f"sidecar 顶层必须是 JSON 对象：{path}，实际是 {type(data).__name__}")
+    return data
 
 
 def assemble(

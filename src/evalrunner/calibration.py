@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from evalrunner.mdtable import fmt_num, table
 from evalrunner.models import Score
 
 # 0.50 → 0.90，步长 0.05。覆盖"语义相似度阈值通常落在哪一段"，两端各留一格余量。
@@ -19,7 +20,6 @@ DEFAULT_THRESHOLDS: list[float] = [round(0.50 + 0.05 * i, 2) for i in range(9)]
 # 与 cli run --threshold 的默认值保持一致。
 DEFAULT_THRESHOLD = 0.70
 VERDICT_KINDS = ("correct", "partial", "wrong", "error")
-_DASH = "—"
 
 
 def cos_rows(scores: list[Score]) -> list[dict]:
@@ -67,7 +67,7 @@ def threshold_sweep(
     for threshold in thresholds:
         passed = 0
         flipped = 0
-        for row, base_passed in zip(rows, base):
+        for row, base_passed in zip(rows, base, strict=True):
             now = bool(row["cos"] >= threshold)
             if now:
                 passed += 1
@@ -168,36 +168,6 @@ def judge_stability(data: dict, labels: dict[str, str] | None = None) -> dict:
     }
 
 
-def _cell(value: Any) -> str:
-    """表格单元格：转义竖线并压掉换行，避免破坏 Markdown 表格结构。"""
-    if value is None:
-        return _DASH
-    return str(value).replace("|", "\\|").replace("\n", " ")
-
-
-def _num(value: Any) -> str:
-    """数字统一三位小数；非数字原样返回，别让一个字符串字段把整张表搞崩。"""
-    if value is None:
-        return _DASH
-    if isinstance(value, bool):
-        return str(value)
-    if isinstance(value, int):
-        return str(value)
-    try:
-        return f"{float(value):.3f}"
-    except (TypeError, ValueError):
-        return _cell(value)
-
-
-def _table(header: list[str], rows: list[list[Any]]) -> str:
-    lines = [
-        "| " + " | ".join(header) + " |",
-        "|" + "|".join(["---"] * len(header)) + "|",
-    ]
-    lines.extend("| " + " | ".join(_cell(value) for value in row) + " |" for row in rows)
-    return "\n".join(lines)
-
-
 def _verdict_cell(counts: dict[str, Any]) -> str:
     return " · ".join(f"{kind} {counts[kind]}" for kind in VERDICT_KINDS)
 
@@ -215,14 +185,14 @@ def render_calibration_markdown(
     lines = ["# judge 校准实验", "", "## 阈值敏感度", ""]
     if sweep:
         lines.append(
-            _table(
+            table(
                 ["threshold", "passed", "pass_rate", "flipped"],
                 [
                     [
-                        _num(item.get("threshold")),
-                        _num(item.get("passed")),
-                        _num(item.get("pass_rate")),
-                        _num(item.get("flipped_vs_default")),
+                        fmt_num(item.get("threshold")),
+                        fmt_num(item.get("passed")),
+                        fmt_num(item.get("pass_rate")),
+                        fmt_num(item.get("flipped_vs_default")),
                     ]
                     for item in sweep
                 ],
@@ -236,14 +206,14 @@ def render_calibration_markdown(
         lines.append("（本次未跑）")
     else:
         lines.append(
-            f"- case 数 {_num(stability.get('n_cases'))}，最多重复 {_num(stability.get('repeats'))} 次，"
-            f"翻转 {_num(stability.get('flipped'))}（flip_rate={_num(stability.get('flip_rate'))}）"
+            f"- case 数 {fmt_num(stability.get('n_cases'))}，最多重复 {fmt_num(stability.get('repeats'))} 次，"
+            f"翻转 {fmt_num(stability.get('flipped'))}（flip_rate={fmt_num(stability.get('flip_rate'))}）"
         )
         agreement = stability.get("agreement")
         if agreement:
             lines.append(
-                f"- 与人工标注一致：n={_num(agreement.get('n'))}，agree={_num(agreement.get('agree'))}，"
-                f"rate={_num(agreement.get('rate'))}"
+                f"- 与人工标注一致：n={fmt_num(agreement.get('n'))}，agree={fmt_num(agreement.get('agree'))}，"
+                f"rate={fmt_num(agreement.get('rate'))}"
             )
             if agreement.get("disagree"):
                 lines.append("- 不一致：" + "、".join(str(case_id) for case_id in agreement["disagree"]))
@@ -254,14 +224,14 @@ def render_calibration_markdown(
             [case_id, _verdict_cell(counts), str(bool(counts.get("stable")))]
             for case_id, counts in (stability.get("by_case") or {}).items()
         ]
-        lines.append(_table(["case_id", "verdicts 分布", "stable"], rows) if rows else "（无）")
+        lines.append(table(["case_id", "verdicts 分布", "stable"], rows) if rows else "（无）")
 
     lines += ["", "## meta", ""]
     if meta:
         lines.append(
-            _table(
+            table(
                 ["字段", "值"],
-                [[key, value if isinstance(value, str) else _num(value)] for key, value in sorted(meta.items())],
+                [[key, value if isinstance(value, str) else fmt_num(value)] for key, value in sorted(meta.items())],
             )
         )
     else:

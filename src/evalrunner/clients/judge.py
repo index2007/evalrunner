@@ -12,12 +12,9 @@ import json
 import re
 import time
 import urllib.error
-import urllib.request
-from typing import Callable
 
 from evalrunner.cache import JsonlCache, now_str
-
-PostJson = Callable[[str, dict, dict, float], dict]
+from evalrunner.clients._http import PostJson, post_json
 
 VERDICTS = ("correct", "partial", "wrong")
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.S)
@@ -29,13 +26,6 @@ class JudgeError(RuntimeError):
 
 class JudgeTransient(JudgeError):
     """可重试的失败：429、5xx、网络抖动。"""
-
-
-def _post_json(url: str, payload: dict, headers: dict, timeout: float) -> dict:
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    request = urllib.request.Request(url, data=body, headers=headers)
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.load(response)
 
 
 def parse_verdict(content: str) -> tuple[str, str]:
@@ -90,7 +80,7 @@ class JudgeClient:
         self.reasoning_effort = reasoning_effort
         self.timeout = timeout
         self.max_attempts = max_attempts
-        self._post = post or _post_json
+        self._post = post or post_json
         self.requests = 0
 
     def judge(self, cache_key: str, prompt: str) -> dict:

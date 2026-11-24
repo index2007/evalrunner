@@ -21,6 +21,7 @@ from evalrunner.calibration import (
 from evalrunner.diff import diff_runs
 from evalrunner.env import EnvError
 from evalrunner.models import EvalCase
+from evalrunner.protocol import Scorer
 from evalrunner.provenance import ProvenanceError, assemble, prompt_version_from_file
 from evalrunner.report import render_diff_json, render_diff_markdown, render_run_json, render_run_markdown
 from evalrunner.runner import Runner
@@ -49,8 +50,9 @@ def _cmd_convert(args: argparse.Namespace) -> int:
 
 
 def _prompt_version(args: argparse.Namespace) -> str | None:
-    if args.prompt_version:
-        return args.prompt_version
+    version: str | None = args.prompt_version
+    if version:
+        return version
     if args.prompt_file:
         return prompt_version_from_file(args.prompt_file)
     return None
@@ -64,7 +66,7 @@ def _build_scorers(args: argparse.Namespace, env: dict[str, str], cache):
     from evalrunner.scorers.keyword import KeywordScorer
     from evalrunner.scorers.semantic import SemanticScorer
 
-    scorers = [KeywordScorer()]
+    scorers: list[Scorer] = [KeywordScorer()]
     if not args.no_embedding:
         envmod.require(env, "SF_API_KEY", "SF_BASE_URL", "EMBED_MODEL")
         scorers.append(

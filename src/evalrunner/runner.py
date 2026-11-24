@@ -73,7 +73,7 @@ class Runner:
         for _ in range(self.retries + 1):
             started = time.perf_counter()
             try:
-                output = self.sut.run_one(case)
+                output: CaseOutput = self.sut.run_one(case)
             except Exception as exc:  # 适配器抛异常才算失败；返回 error 字段的不重试（那是 SUT 自己的结果）
                 last = exc
                 continue
@@ -124,9 +124,8 @@ class Runner:
             totals[f"{scorer.name}.passed"] = float(passed)
             totals[f"{scorer.name}.failed"] = float(len(failed))
             totals[f"{scorer.name}.pass_rate"] = round(passed / len(scored), 4) if scored else 0.0
-            totals[f"{scorer.name}.mean_value"] = (
-                round(sum(s.value for s in scored) / len(scored), 4) if scored else 0.0
-            )
+            values = [s.value for s in scored if s.value is not None]
+            totals[f"{scorer.name}.mean_value"] = round(sum(values) / len(values), 4) if values else 0.0
         totals["n_errors"] = float(sum(1 for o in outputs if o.error))
         totals["abstained"] = float(sum(1 for o in outputs if o.answer.abstained))
         totals["cost_cny"] = round(sum(o.cost_cny or 0.0 for o in outputs), 6)

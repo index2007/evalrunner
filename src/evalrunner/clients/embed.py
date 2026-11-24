@@ -2,26 +2,15 @@
 
 from __future__ import annotations
 
-import json
 import time
 import urllib.error
-import urllib.request
-from typing import Callable
 
 from evalrunner.cache import JsonlCache, embed_key, now_str
-
-PostJson = Callable[[str, dict, dict, float], dict]
+from evalrunner.clients._http import PostJson, post_json
 
 
 class EmbeddingError(RuntimeError):
     """不可重试的失败（4xx 非 429）：key 或模型名有问题，重试只是烧额度。"""
-
-
-def _post_json(url: str, payload: dict, headers: dict, timeout: float) -> dict:
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    request = urllib.request.Request(url, data=body, headers=headers)
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.load(response)
 
 
 class EmbeddingClient:
@@ -46,7 +35,7 @@ class EmbeddingClient:
         self.batch_size = batch_size
         self.timeout = timeout
         self.max_attempts = max_attempts
-        self._post = post or _post_json
+        self._post = post or post_json
         self.requests = 0  # 真实 HTTP 次数，报告中用于证明缓存有效
 
     def embed_many(self, texts: list[str]) -> list[list[float]]:
@@ -66,7 +55,7 @@ class EmbeddingClient:
         for start in range(0, len(misses), self.batch_size):
             batch = misses[start : start + self.batch_size]
             got = self._post_batch(batch)
-            for text, vector in zip(batch, got):
+            for text, vector in zip(batch, got, strict=True):
                 vectors[text] = vector
                 self.cache.put(embed_key(self.model, text), {"m": self.model, "v": vector, "at": now_str()})
         return [vectors[text] for text in texts]

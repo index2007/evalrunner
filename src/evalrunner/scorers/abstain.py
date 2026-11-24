@@ -7,6 +7,10 @@ pass_rate 的分母只含真正被评判的样本。
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Any, ClassVar
+
 from evalrunner.models import CaseOutput, EvalCase, Score
 
 
@@ -15,7 +19,8 @@ class AbstainScorer:
     version = "v1"
     requires_judge = False
     requires_embedding = False
-    params: dict = {}
+    # 共享只读：params 属于类而不是实例，可变 dict 会被任一次赋值污染到所有 scorer。
+    params: ClassVar[Mapping[str, Any]] = MappingProxyType({})
 
     def score(self, case: EvalCase, output: CaseOutput) -> Score:
         if not case.expected.must_abstain:
