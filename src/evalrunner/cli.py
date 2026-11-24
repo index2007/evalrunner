@@ -1,13 +1,22 @@
-"""CLI 骨架。D1 只保证 convert 可用与 --help 正常；run/diff/calibrate 为占位，调用即退出码 2。"""
+"""CLI 骨架：convert / run / diff / calibrate 四个子命令，全部离线可测。"""
 
 from __future__ import annotations
 
 import argparse
+import csv
+import json
 import sys
 from pathlib import Path
 
 from . import __version__, dataset
 from . import env as envmod
+from .calibration import (
+    DEFAULT_THRESHOLDS,
+    cos_rows,
+    judge_stability,
+    render_calibration_markdown,
+    threshold_sweep,
+)
 from .cache import JsonlCache
 from .diff import diff_runs
 from .env import EnvError
@@ -36,11 +45,6 @@ def _cmd_convert(args: argparse.Namespace) -> int:
     if ledger_state["retired"]:
         print(f"IDS RETIRED (账本保留，不删除): {', '.join(ledger_state['retired'])}")
     return 0
-
-
-def _cmd_placeholder(name: str) -> int:
-    print(f"{name}: 未实现；详见 docs/D1-契约.md §8", file=sys.stderr)
-    return EXIT_NOT_IMPLEMENTED
 
 
 def _prompt_version(args: argparse.Namespace) -> str | None:
@@ -200,6 +204,99 @@ def _cmd_diff(args: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_thresholds(raw: str | None) -> list[float]:
+    """--thresholds 走逗号分隔而不是 argparse nargs：命令行里一眼能看出扫了哪几档。"""
+    if not raw:
+        return list(DEFAULT_THRESHOLDS)
+    values = [float(part.strip()) for part in raw.split(",") if part.strip()]
+    if not values:
+        raise ValueError(f"--thresholds 解析为空：{raw!r}")
+    return values
+
+
+def _load_labels(path: Path) -> dict[str, str]:
+    """人工标注：review_tier 非空则覆盖 tier_pre，与 docs/D5-标注说明.md §7 的校对流程一致。"""
+    labels: dict[str, str] = {}
+    with path.open(encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            case_id = (row.get("case_id") or "").strip()
+            if not case_id:
+                continue
+            tier = (row.get("review_tier") or "").strip() or (row.get("tier_pre") or "").strip()
+            if tier:
+                labels[case_id] = tier
+    return labels
+
+
+def _cmd_calibrate(args: argparse.Namespace) -> int:
+    """D5：扫语义阈值 + 汇总 judge 重复判定，产出 calibration.md。
+
+    校准只读 DB；不重跑 embedding / judge，所以标注或阈值改了可以反复重算。
+    """
+    try:
+        thresholds = _parse_thresholds(args.thresholds)
+
+        with Store(args.db) as store:
+            runs = store.list_runs()
+            if args.run_id is None:
+                if not runs:
+                    print("DB 里没有任何 run，请先跑 evalrunner run 或用 --run-id 指定", file=sys.stderr)
+                    return EXIT_NOT_IMPLEMENTED
+                run_id = runs[-1]["run_id"]
+            else:
+                if args.run_id not in {row["run_id"] for row in runs}:
+                    print(f"DB 里没有这个 run：{args.run_id}", file=sys.stderr)
+                    return EXIT_NOT_IMPLEMENTED
+                run_id = args.run_id
+            scores = store.scores_for(run_id)
+
+        labels: dict[str, str] | None = None
+        if args.labels is not None:
+            if not args.labels.exists():
+                print(f"labels 文件不存在：{args.labels}", file=sys.stderr)
+                return 1
+            labels = _load_labels(args.labels)
+
+        stability: dict | None = None
+        if args.stability is not None:
+            if not args.stability.exists():
+                print(f"stability 文件不存在：{args.stability}", file=sys.stderr)
+                return 1
+            data = json.loads(args.stability.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError(f"stability JSON 顶层必须是对象：{args.stability}")
+            stability = judge_stability(data, labels)
+
+        rows = cos_rows(scores)
+        sweep = threshold_sweep(rows, thresholds)
+
+        meta: dict = {
+            "run_id": run_id,
+            "db": str(args.db),
+            "n_scores": len(scores),
+            "scored": len(rows),
+            "default_threshold": 0.70,
+        }
+        if args.stability is not None:
+            meta["stability_file"] = str(args.stability)
+        if args.labels is not None:
+            meta["labels_file"] = str(args.labels)
+
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(render_calibration_markdown(sweep, stability, meta), encoding="utf-8")
+
+        print(f"scored={len(rows)}")
+        print("sweep: " + " ".join(f"{item['threshold']:.3f}={item['passed']}" for item in sweep))
+        if stability is not None:
+            print(f"stable={stability['stable']}/{stability['n_cases']}")
+        print(f"md: {out}")
+        return 0
+    except (KeyError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="evalrunner",
@@ -254,9 +351,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_diff.set_defaults(func=_cmd_diff)
 
     p_cal = sub.add_parser("calibrate", help="人工标注校准实验（D5）")
-    p_cal.add_argument("--labels", required=True, type=Path)
+    p_cal.add_argument("--db", type=Path, default=Path("runs/eval.db"))
+    p_cal.add_argument("--run-id", help="要看哪个 run；缺省取 DB 里最新的一条")
+    p_cal.add_argument("--thresholds", help="逗号分隔的阈值，缺省 0.50..0.90 步长 0.05")
+    p_cal.add_argument("--stability", type=Path, help="judge 重复判定 JSON")
+    p_cal.add_argument("--labels", type=Path, help="人工标注 CSV（review_tier 优先于 tier_pre）")
     p_cal.add_argument("--out", type=Path, default=Path("calibration.md"))
-    p_cal.set_defaults(func=lambda a: _cmd_placeholder("calibrate"))
+    p_cal.set_defaults(func=_cmd_calibrate)
 
     return parser
 

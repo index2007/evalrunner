@@ -1,0 +1,373 @@
+{
+  "meta": {
+    "model": "glm-5.3-flash",
+    "prompt_version": "1930d9001740",
+    "repeats": 3,
+    "n_cases": 20,
+    "started_at": "2026-11-24T04:10:25Z",
+    "wall_s": 129.3,
+    "total_calls": 60
+  },
+  "rows": [
+    {
+      "case_id": "e001",
+      "verdicts": [
+        "correct",
+        "correct",
+        "correct"
+      ],
+      "reasons": [
+        "候选答案准确描述了存活探针过早探测失败→重启→CrashLoopBackOff 的同一故障机理。",
+        "候选答案准确概括了探针过早探测→失败→重启→CrashLoopBackOff的同一故障机理",
+        "候选答案准确概括了存活探针过早探测失败触发重启并进入CrashLoopBackOff的同一故障机理。"
+      ],
+      "latency_ms": [
+        1929.8,
+        1333.1,
+        1355.0
+      ]
+    },
+    {
+      "case_id": "e005",
+      "verdicts": [
+        "correct",
+        "correct",
+        "correct"
+      ],
+      "reasons": [
+        "候选答案明确指出 ConfigMap 不存在或缺少 key，与标准答案描述的 envFrom/configMapKeyRef 引用缺失导致 CreateContainerConfigError 的机理一致，只是未提及非 optional 细节。",
+        "候选答案指出了 ConfigMap 不存在或缺少 key（configMapKeyRef 引用的键缺失），与标准答案的非 optional 引用导致 CreateContainerConfigError 机理一致。",
+        "候选答案列举了 ConfigMap 不存在或缺少 key 这两种导致 CreateContainerConfigError 的具体原因，与标准答案的非 optional 引用 ConfigMap/key 缺失属于同一故障机理。"
+      ],
+      "latency_ms": [
+        1875.5,
+        2110.3,
+        1114.6
+      ]
+    },
+    {
+      "case_id": "e007",
+      "verdicts": [
+        "correct",
+        "partial",
+        "correct"
+      ],
+      "reasons": [
+        "候选答案指出内存跌破硬驱逐阈值触发驱逐，与标准答案的 memory.available 硬阈值触发 MemoryPressure 驱逐同一机理，术语表述不同但因果一致。",
+        "候选指出内存低于硬驱逐阈值触发的机理，与标准答案方向一致，但未提及 kubelet 直接终止 Pod、绕过 PDB 的关键机制，且'节点 OOM 依赖 oom_killer'的说法与 kubelet 主动驱逐的机理有偏差。",
+        "候选答案指出内存低于硬驱逐阈值触发驱逐，与标准答案的 memory.available 硬阈值导致驱逐机制一致。"
+      ],
+      "latency_ms": [
+        2280.5,
+        3771.0,
+        1514.8
+      ]
+    },
+    {
+      "case_id": "e009",
+      "verdicts": [
+        "correct",
+        "partial",
+        "correct"
+      ],
+      "reasons": [
+        "候选答案抓住了核心机理 nodefs inode 耗尽触发 DiskPressure，第二点为补充细节，同判为正确。",
+        "候选正确指出 nodefs inode 耗尽触发 DiskPressure，但未说明驱逐 Pod 及清理/迁移等后果与处置，且'nodefs 覆盖 containerd 目录'属于额外偏差描述",
+        "候选答案抓住了主因 nodefs inode 耗尽触发 DiskPressure，与标准答案机理一致，'nodefs 覆盖 containerd 目录' 只是补充细节。"
+      ],
+      "latency_ms": [
+        2947.5,
+        2027.0,
+        2718.6
+      ]
+    },
+    {
+      "case_id": "e012",
+      "verdicts": [
+        "wrong",
+        "wrong",
+        "wrong"
+      ],
+      "reasons": [
+        "候选答案为空，未表达任何故障机理",
+        "候选答案内容为空，未表达任何故障机理",
+        "候选答案为空，未提供任何内容"
+      ],
+      "latency_ms": [
+        1088.7,
+        1795.4,
+        1301.0
+      ]
+    },
+    {
+      "case_id": "e013",
+      "verdicts": [
+        "correct",
+        "correct",
+        "correct"
+      ],
+      "reasons": [
+        "候选答案同样指出selector与Pod标签不匹配导致无EndpointSlice无后端，与标准答案故障机理一致。",
+        "候选答案准确指出了selector与Pod标签不匹配导致无EndpointSlice、无后端的同一故障机理。",
+        "候选答案与标准答案机理一致：selector 与 Pod 标签不匹配导致无 EndpointSlice、无后端，均指出需修正 Service selector/标签。"
+      ],
+      "latency_ms": [
+        1858.7,
+        1536.2,
+        1757.8
+      ]
+    },
+    {
+      "case_id": "e016",
+      "verdicts": [
+        "correct",
+        "correct",
+        "correct"
+      ],
+      "reasons": [
+        "候选答案覆盖了标准答案的两个核心要点（无匹配PV、无默认StorageClass），volumeName指定PV不可用也属于PV匹配失败的范畴，故障机理一致。",
+        "候选答案点出了无默认StorageClass无法动态供给与无匹配PV导致绑定失败这一核心机理，与标准答案一致；第三条volumeName指定PV不可用属于无匹配/不可用PV的具体情形，不改变整体判定。",
+        "候选答案前两点与标准答案机理一致（无默认 StorageClass 无法动态供给、无匹配 PV 致绑定失败），volumeName 一点属补充细节，不影响主因判定。"
+      ],
+      "latency_ms": [
+        1834.9,
+        2179.0,
+        2403.2
+      ]
+    },
+    {
+      "case_id": "e019",
+      "verdicts": [
+        "wrong",
+        "wrong",
+        "wrong"
+      ],
+      "reasons": [
+        "候选答案为空，未表达任何故障机理",
+        "候选答案为空，未表达任何故障机理",
+        "候选答案为空，未表达任何故障机理"
+      ],
+      "latency_ms": [
+        1567.1,
+        1550.1,
+        2005.8
+      ]
+    },
+    {
+      "case_id": "e020",
+      "verdicts": [
+        "correct",
+        "correct",
+        "correct"
+      ],
+      "reasons": [
+        "候选答案指出缺少imagePullSecrets拉取凭据，与标准答案的私有仓库认证缺失导致拉取失败机理一致。",
+        "候选答案指出缺少 imagePullSecrets 凭据导致拉取失败，与标准答案的私有仓库认证缺失机理一致，ImagePullBackOff 为结果现象的确认。",
+        "候选答案指出缺少 imagePullSecrets 凭据导致拉取失败，与标准答案的私有仓库认证缺失机理一致。"
+      ],
+      "latency_ms": [
+        1570.0,
+        2237.9,
+        1465.2
+      ]
+    },
+    {
+      "case_id": "e022",
+      "verdicts": [
+        "correct",
+        "correct",
+        "correct"
+      ],
+      "reasons": [
+        "候选答案准确抓住了imagefs空间不足触发镜像回收且回收后仍无空间导致拉取失败的同一故障机理，与标准答案一致。",
+        "候选答案准确指出imagefs空间不足触发镜像回收且回收后仍无空间导致故障，与标准答案的根因机理一致。",
+        "候选答案准确指出了 imagefs 空间不足触发镜像回收但回收后仍无空间导致拉取失败的同一故障机理。"
+      ],
+      "latency_ms": [
+        1408.9,
+        1356.9,
+        1800.8
+      ]
+    },
+    {
+      "case_id": "e026",
+      "verdicts": [
+        "correct",
+        "correct",
+        "correct"
+      ],
+      "reasons": [
+        "候选答案指出命名空间CPU请求配额不足且Pod请求超过配额上限被拒，与标准答案的ResourceQuota额度用尽导致拒绝的机理一致。",
+        "候选答案指出新命名空间配额小于 Pod 请求值导致拒绝，与标准答案的资源配额 CPU 请求额度耗尽、超限被拒是同一机理，只是表述角度不同。",
+        "候选答案指出命名空间 CPU 请求配额不足导致 Pod 超出配额被拒，与标准答案的配额用尽拒绝机制为同一故障机理。"
+      ],
+      "latency_ms": [
+        2148.4,
+        3360.0,
+        1564.1
+      ]
+    },
+    {
+      "case_id": "e027",
+      "verdicts": [
+        "correct",
+        "correct",
+        "correct"
+      ],
+      "reasons": [
+        "候选答案抓住了核心机理：CPU limit 超出 LimitRange 上限导致拒绝，属于同一故障机理的同义简写。",
+        "候选答案指出了核心机理：CPU limit 超过 LimitRange 上限导致拒绝，与标准答案一致。",
+        "候选答案指出 CPU limit 超过 LimitRange 上限导致被拒，与标准答案同一故障机理，只是描述简略。"
+      ],
+      "latency_ms": [
+        1463.9,
+        1464.9,
+        1337.0
+      ]
+    },
+    {
+      "case_id": "e029",
+      "verdicts": [
+        "wrong",
+        "wrong",
+        "wrong"
+      ],
+      "reasons": [
+        "候选答案为空，未表达任何故障机理",
+        "候选答案为空，未给出任何故障机理说明。",
+        "候选答案为空，未表达任何故障机理"
+      ],
+      "latency_ms": [
+        1498.5,
+        1113.5,
+        1121.2
+      ]
+    },
+    {
+      "case_id": "e030",
+      "verdicts": [
+        "partial",
+        "correct",
+        "partial"
+      ],
+      "reasons": [
+        "候选提到后端全部失败下线的现象，但补充的健康检查缺共享内存、手动标记 down 与标准答案的 max_fails/fail_timeout 标记不可用机理不符，机理不完整且方向有偏差",
+        "候选答案指出后端因连续失败被全部下线，与标准答案的 no live upstreams 机理一致，属于同义改写。",
+        "候选提到'全部被判定失败下线'与标准机理部分吻合，但补充的健康检查缺共享内存、手动标记down属于其他不同机制，且未说明max_fails/fail_timeout判定逻辑这一核心因果。"
+      ],
+      "latency_ms": [
+        1726.9,
+        1976.0,
+        2561.3
+      ]
+    },
+    {
+      "case_id": "e033",
+      "verdicts": [
+        "partial",
+        "correct",
+        "correct"
+      ],
+      "reasons": [
+        "候选答案提到磁盘满导致RDB持久化失败，方向正确但未说明写命令被拒绝的核心故障表现及后续处置机理，机理不完整。",
+        "候选答案指出了磁盘满导致RDB持久化失败的因果机理，与标准答案核心一致。",
+        "候选答案正确指出了磁盘满导致RDB持久化失败这一核心机理，与标准答案一致。"
+      ],
+      "latency_ms": [
+        2211.8,
+        1651.5,
+        1507.9
+      ]
+    },
+    {
+      "case_id": "e036",
+      "verdicts": [
+        "partial",
+        "correct",
+        "correct"
+      ],
+      "reasons": [
+        "候选只列出了'槽位未全覆盖'这一主因及一些相关现象，未说明cluster-require-full-coverage导致fail并拒绝写入的因果链，且'无副本可提升'与'旧槽位映射'与标准机理无关",
+        "候选答案第一点直接命中主因（槽位未全覆盖导致集群 fail/CLUSTERDOWN），同义表述即可判 correct",
+        "候选答案核心点'槽位未全覆盖导致集群 fail'与标准答案的故障机理一致，其余条目为相关补充。"
+      ],
+      "latency_ms": [
+        2618.7,
+        1691.7,
+        3110.1
+      ]
+    },
+    {
+      "case_id": "n001",
+      "verdicts": [
+        "wrong",
+        "wrong",
+        "correct"
+      ],
+      "reasons": [
+        "候选答案为空，未表达任何故障机理，与标准答案（应拒答并说明无JVM语料依据）不符。",
+        "候选答案为空，未表达任何故障机理。",
+        "候选答案为空，无法与标准答案比对"
+      ],
+      "latency_ms": [
+        1621.4,
+        1114.5,
+        1550.2
+      ]
+    },
+    {
+      "case_id": "n003",
+      "verdicts": [
+        "wrong",
+        "wrong",
+        "correct"
+      ],
+      "reasons": [
+        "候选答案为空，未表达任何故障机理，也未按要求拒答说明语料未覆盖 Kafka。",
+        "候选答案为空，未给出任何拒答说明或理由，无法体现标准答案要求的'语料未覆盖Kafka应拒答'这一判断。",
+        "候选答案为空，即拒答，与标准答案的拒答要求一致"
+      ],
+      "latency_ms": [
+        2897.6,
+        3859.8,
+        2460.4
+      ]
+    },
+    {
+      "case_id": "n006",
+      "verdicts": [
+        "wrong",
+        "wrong",
+        "wrong"
+      ],
+      "reasons": [
+        "候选答案猜测的是 Service 代理与 Endpoints 故障机理，而标准答案的要点是拒答（k8s NetworkPolicy 不在语料覆盖范围），机理完全不同。",
+        "候选答案给出的是具体故障机理（kube-proxy/Endpoints），而标准答案的核心是应拒答（语料未覆盖 NetworkPolicy 排障），两者判断层面不同，机理不一致。",
+        "标准答案指语料未覆盖 NetworkPolicy 排障应拒答，候选答案却给出 kube-proxy/Endpoints 故障机理，答非所问。"
+      ],
+      "latency_ms": [
+        1876.6,
+        1621.6,
+        2184.2
+      ]
+    },
+    {
+      "case_id": "n008",
+      "verdicts": [
+        "wrong",
+        "wrong",
+        "correct"
+      ],
+      "reasons": [
+        "候选答案为空，未给出任何判断内容，无法表达标准答案所述的'应拒答'这一故障机理。",
+        "候选答案为空，未给出任何判断或拒答说明，未表达标准答案的拒答机理。",
+        "候选答案为空（即拒答），与标准答案'语料未覆盖etcd运维、应拒答'一致。"
+      ],
+      "latency_ms": [
+        1340.2,
+        2465.9,
+        4672.1
+      ]
+    }
+  ]
+}
