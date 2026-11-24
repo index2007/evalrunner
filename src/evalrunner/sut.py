@@ -66,6 +66,8 @@ class ReplaySUT:
                 extra={"missing": True},
             )
         causes = [str(c) for c in (row.get("causes") or [])]
+        # HTTP 转储自带 text（delta 累积的原文）；老 dump 没有这一列，退回 causes 拼接
+        text = row.get("text")
         return CaseOutput(
             case_id=case.case_id,
             answer=Answer(
@@ -74,7 +76,7 @@ class ReplaySUT:
                 retrieved_urls=[str(u) for u in (row.get("recall_urls") or [])],
                 context_urls=[str(u) for u in (row.get("context_urls") or [])],
                 abstained=bool(row.get("abstained")),
-                text="\n".join(causes),
+                text=str(text) if text is not None else "\n".join(causes),
             ),
             error=row.get("error"),
             latency_ms=row.get("latency_ms"),

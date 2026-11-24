@@ -26,6 +26,7 @@ from .report import render_diff_json, render_diff_markdown, render_run_json, ren
 from .runner import Runner
 from .store import RunExistsError, Store
 from .sut import ReplaySUT
+from .sut_http import AskSSESUT, write_replay_dump
 
 EXIT_NOT_IMPLEMENTED = 2
 EXIT_REGRESSION = 3
@@ -93,28 +94,36 @@ def _build_scorers(args: argparse.Namespace, env: dict[str, str], cache):
     return scorers
 
 
+def _build_sut(args: argparse.Namespace):
+    """按 --sut 组装适配器。两种 SUT 共用同一个 run_one 契约。"""
+    if args.sut == "oncall-replay":
+        if not args.results:
+            print("oncall-replay 需要 --results 指向 oncall --dump-results 的 JSONL", file=sys.stderr)
+            return None
+        sut = ReplaySUT(args.results, variant=args.variant)
+        variants = sut.available_variants()
+        if args.variant is not None and args.variant not in variants:
+            print(f"dump 里没有档位 {args.variant!r}；可选：{variants}", file=sys.stderr)
+            return None
+        if args.variant is None and len(variants) > 1:
+            print(f"dump 里有多个档位 {variants}，请用 --variant 指定一个", file=sys.stderr)
+            return None
+        return sut
+    if args.sut == "oncall-ask-sse":
+        return AskSSESUT(
+            args.base_url,
+            top_n=args.top_n,
+            resolve_hits=args.resolve_hits,
+            timeout=args.http_timeout,
+        )
+    print(f"未知 SUT：{args.sut}（可选 oncall-replay / oncall-ask-sse）", file=sys.stderr)
+    return None
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     cases = dataset.load_cases(args.dataset)
-    if args.sut != "oncall-replay":
-        print(f"未知 SUT：{args.sut}（当前只有 oncall-replay）", file=sys.stderr)
-        return EXIT_NOT_IMPLEMENTED
-    if not args.results:
-        print("oncall-replay 需要 --results 指向 oncall --dump-results 的 JSONL", file=sys.stderr)
-        return EXIT_NOT_IMPLEMENTED
-
-    sut = ReplaySUT(args.results, variant=args.variant)
-    variants = sut.available_variants()
-    if args.variant is not None and args.variant not in variants:
-        print(
-            f"dump 里没有档位 {args.variant!r}；可选：{variants}",
-            file=sys.stderr,
-        )
-        return EXIT_NOT_IMPLEMENTED
-    if args.variant is None and len(variants) > 1:
-        print(
-            f"dump 里有多个档位 {variants}，请用 --variant 指定一个",
-            file=sys.stderr,
-        )
+    sut = _build_sut(args)
+    if sut is None:
         return EXIT_NOT_IMPLEMENTED
 
     env = envmod.load_env(*([args.env_file] + ([args.oncall_env_file] if args.oncall_env_file else [])))
@@ -139,6 +148,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
         run_id=args.run_id,
     ).run(cases, provenance)
 
+    if args.dump:
+        written = write_replay_dump(outcome.outputs, args.dump, variant=args.dump_variant)
+        print(f"dump:   {args.dump}  ({written} 行，variant={args.dump_variant})")
+
     db_path = args.db or (args.out / "eval.db")
     with Store(db_path) as store:
         store.save_run(outcome)
@@ -156,7 +169,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     )
 
     print(f"run_id: {record.run_id}")
-    print(f"sut:    {record.sut}  variant={args.variant}  cases={record.n_cases}  errors={record.n_errors}")
+    print(f"sut:    {record.sut}  variant={args.variant or '-'}  cases={record.n_cases}  errors={record.n_errors}")
     for name in record.scorer_versions:
         print(
             f"  {name:14s} pass_rate={record.totals[f'{name}.pass_rate']:.3f}"
@@ -313,9 +326,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_run = sub.add_parser("run", help="跑数据集打分落库（D3）")
     p_run.add_argument("--dataset", required=True, type=Path)
-    p_run.add_argument("--sut", required=True, help="适配器名，如 oncall-replay")
+    p_run.add_argument("--sut", required=True, help="适配器名：oncall-replay / oncall-ask-sse")
     p_run.add_argument("--results", type=Path, help="replay 用的 dump JSONL")
     p_run.add_argument("--variant", help="dump 里的档位名（bm25/vector/hybrid/hybrid_rerank/full）")
+    p_run.add_argument("--base-url", default="http://127.0.0.1:8017", help="oncall-ask-sse 的服务地址")
+    p_run.add_argument("--top-n", type=int, help="oncall-ask-sse 的 top_n（缺省按服务端配置）")
+    p_run.add_argument(
+        "--resolve-hits",
+        action="store_true",
+        help="oncall-ask-sse：逐条查 /v1/sources 把 hit_chunk_ids 还原成 URL（池级 recall 需要）",
+    )
+    p_run.add_argument("--http-timeout", type=float, default=180.0, help="oncall-ask-sse 的超时秒数")
+    p_run.add_argument("--dump", type=Path, help="把 SUT 输出写成 ReplaySUT 可回放的 JSONL")
+    p_run.add_argument("--dump-variant", default="http", help="--dump 写出的 variant 名，回放时用同一名字")
     p_run.add_argument("--out", type=Path, default=Path("runs"), help="输出目录（默认 runs/，DB 放这里）")
     p_run.add_argument("--db", type=Path, help="显式指定 SQLite 路径，默认 <out>/eval.db")
     p_run.add_argument("--cache", type=Path, default=Path(".cache/scorers.jsonl"), help="scorer 缓存 JSONL")
@@ -369,6 +392,9 @@ def main(argv: list[str] | None = None) -> int:
         return int(args.func(args))
     except (EnvError, ProvenanceError, RunExistsError) as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except KeyError as exc:  # run_id 不存在：给一行提示，别甩 traceback
+        print(f"error: {exc.args[0] if exc.args else exc}", file=sys.stderr)
         return 1
 
 

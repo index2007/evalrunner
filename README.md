@@ -45,6 +45,13 @@
   --oncall-env-file ..\default-workspace\.secrets\oncall-copilot.env `
   --out runs
 
+# 真实 HTTP SUT：/v1/ask 的 SSE 流式诊断（需先起 oncall，见 docs/D6-前置与工程欠账.md §A.4）
+# --resolve-hits 逐条查 /v1/sources 还原召回池 URL；--dump 落成可回放 JSONL
+.\.venv\Scripts\python.exe -m evalrunner run `
+  --dataset datasets/oncall_cases.jsonl --sut oncall-ask-sse `
+  --base-url http://127.0.0.1:8017 --resolve-hits `
+  --dump runs/http_dump.jsonl --dump-variant http ...
+
 # 与基线对比：四类变化（改善 / 退化 / 新增 / 消失），出 diff.md + diff.json
 # --fail-on-regression 时有退化退出码 3（CI 用）
 .\.venv\Scripts\python.exe -m evalrunner diff `
