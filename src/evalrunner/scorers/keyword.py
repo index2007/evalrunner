@@ -6,9 +6,9 @@
 
 from __future__ import annotations
 
-from ..models import CaseOutput, EvalCase, Score
-from ..text import keyword_hits, keyword_ratio
-from . import answer_text
+from evalrunner.models import CaseOutput, EvalCase, Score
+from evalrunner.scorers import answer_text
+from evalrunner.text import keyword_hits, keyword_ratio
 
 
 class KeywordScorer:

@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
-from .models import Answer, CaseOutput, EvalCase
+from evalrunner.models import Answer, CaseOutput, EvalCase
 
 
 class SSEProtocolError(RuntimeError):

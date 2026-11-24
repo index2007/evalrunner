@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import hashlib
 
-from ..cache import judge_key
-from ..clients.judge import JudgeError
-from ..models import CaseOutput, EvalCase, Score
-from ..text import keyword_hits
-from . import answer_top1
+from evalrunner.cache import judge_key
+from evalrunner.clients.judge import JudgeError
+from evalrunner.models import CaseOutput, EvalCase, Score
+from evalrunner.scorers import answer_top1
+from evalrunner.text import keyword_hits
 
 PROMPT_TEMPLATE = """你是评测裁判。判断【候选答案】与【标准答案】是否表达了同一个故障机理。
 

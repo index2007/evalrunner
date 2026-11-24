@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..models import CaseOutput
+from evalrunner.models import CaseOutput
 
 
 def answer_text(output: CaseOutput) -> str:

@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from typing import Any, Iterable
 
-from .models import EvalCase, Expected
+from evalrunner.models import EvalCase, Expected
 
 SEP = "\x1f"  # 字段分隔符：不会出现在正常文本里，避免拼接歧义
 

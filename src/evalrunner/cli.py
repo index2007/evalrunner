@@ -8,25 +8,25 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, dataset
-from . import env as envmod
-from .calibration import (
+from evalrunner import __version__, dataset
+from evalrunner import env as envmod
+from evalrunner.cache import JsonlCache
+from evalrunner.calibration import (
     DEFAULT_THRESHOLDS,
     cos_rows,
     judge_stability,
     render_calibration_markdown,
     threshold_sweep,
 )
-from .cache import JsonlCache
-from .diff import diff_runs
-from .env import EnvError
-from .models import EvalCase
-from .provenance import ProvenanceError, assemble, prompt_version_from_file
-from .report import render_diff_json, render_diff_markdown, render_run_json, render_run_markdown
-from .runner import Runner
-from .store import RunExistsError, Store
-from .sut import ReplaySUT
-from .sut_http import AskSSESUT, write_replay_dump
+from evalrunner.diff import diff_runs
+from evalrunner.env import EnvError
+from evalrunner.models import EvalCase
+from evalrunner.provenance import ProvenanceError, assemble, prompt_version_from_file
+from evalrunner.report import render_diff_json, render_diff_markdown, render_run_json, render_run_markdown
+from evalrunner.runner import Runner
+from evalrunner.store import RunExistsError, Store
+from evalrunner.sut import ReplaySUT
+from evalrunner.sut_http import AskSSESUT, write_replay_dump
 
 EXIT_NOT_IMPLEMENTED = 2
 EXIT_REGRESSION = 3
@@ -57,12 +57,12 @@ def _prompt_version(args: argparse.Namespace) -> str | None:
 
 
 def _build_scorers(args: argparse.Namespace, env: dict[str, str], cache):
-    from .scorers.abstain import AbstainScorer
-    from .clients.embed import EmbeddingClient
-    from .clients.judge import JudgeClient
-    from .scorers.judge import PROMPT_VERSION, JudgeScorer
-    from .scorers.keyword import KeywordScorer
-    from .scorers.semantic import SemanticScorer
+    from evalrunner.clients.embed import EmbeddingClient
+    from evalrunner.clients.judge import JudgeClient
+    from evalrunner.scorers.abstain import AbstainScorer
+    from evalrunner.scorers.judge import PROMPT_VERSION, JudgeScorer
+    from evalrunner.scorers.keyword import KeywordScorer
+    from evalrunner.scorers.semantic import SemanticScorer
 
     scorers = [KeywordScorer()]
     if not args.no_embedding:

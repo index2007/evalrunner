@@ -10,8 +10,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from .models import Answer, CaseOutput, EvalCase, RunRecord, Score
-from .provenance import Provenance
+from evalrunner.models import Answer, CaseOutput, EvalCase, RunRecord, Score
+from evalrunner.provenance import Provenance
 
 
 @dataclass

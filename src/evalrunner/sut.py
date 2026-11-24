@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from .models import Answer, CaseOutput, EvalCase
+from evalrunner.models import Answer, CaseOutput, EvalCase
 
 
 @runtime_checkable

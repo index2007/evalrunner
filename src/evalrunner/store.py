@@ -10,8 +10,8 @@ import json
 import sqlite3
 from pathlib import Path
 
-from .models import CaseOutput, RunRecord, Score
-from .runner import RunOutcome
+from evalrunner.models import CaseOutput, RunRecord, Score
+from evalrunner.runner import RunOutcome
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (

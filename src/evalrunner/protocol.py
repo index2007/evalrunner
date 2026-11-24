@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
-from .models import CaseOutput, EvalCase, Score
+from evalrunner.models import CaseOutput, EvalCase, Score
 
 
 @runtime_checkable

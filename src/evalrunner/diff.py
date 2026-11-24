@@ -9,9 +9,9 @@ from __future__ import annotations
 from collections import Counter
 from typing import Literal, NotRequired, TypedDict
 
-from .models import RunRecord, Score
-from .runner import RunOutcome
-from .store import Store
+from evalrunner.models import RunRecord, Score
+from evalrunner.runner import RunOutcome
+from evalrunner.store import Store
 
 # 0.05 是"分数变化值得记一笔"的最小幅度；1e-9 吃掉 0.55-0.5 这类二进制误差，
 # 否则边界值会被判成 unchanged。

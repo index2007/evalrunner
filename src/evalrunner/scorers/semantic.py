@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import math
 
-from ..models import CaseOutput, EvalCase, Score
-from . import answer_top1
+from evalrunner.models import CaseOutput, EvalCase, Score
+from evalrunner.scorers import answer_top1
 
 
 def cosine(a: list[float], b: list[float]) -> float:

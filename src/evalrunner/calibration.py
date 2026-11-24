@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .models import Score
+from evalrunner.models import Score
 
 # 0.50 → 0.90，步长 0.05。覆盖"语义相似度阈值通常落在哪一段"，两端各留一格余量。
 DEFAULT_THRESHOLDS: list[float] = [round(0.50 + 0.05 * i, 2) for i in range(9)]

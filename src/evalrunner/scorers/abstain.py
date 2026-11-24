@@ -7,7 +7,7 @@ pass_rate 的分母只含真正被评判的样本。
 
 from __future__ import annotations
 
-from ..models import CaseOutput, EvalCase, Score
+from evalrunner.models import CaseOutput, EvalCase, Score
 
 
 class AbstainScorer:

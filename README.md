@@ -151,6 +151,11 @@ runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建
 
 当前数据集 hash：`c4ac9c5217e90be042b47ccc12c504de0701a1b326134cd86bd5abbeb2c171f2`（测试里锁住）。
 
+## 代码约定
+
+- **一律绝对导入**：`from evalrunner.models import EvalCase`，不写 `from .models import …` / `from ..models import …`。`tests/test_import_style.py` 用 AST 守着这条，违反直接红。
+- 改了 scorer 实现就升 `version`（缓存 key 与 baseline 可比性都挂在它上面）。
+
 ## 环境坑（本机实测，别再踩）
 
 1. **Windows 沙箱下 `0o700` 目录不可用**：pytest 的 `tmp_path` 和 `tempfile.mkdtemp` 都按 0o700 建目录，目标 ACL 只给 owner，沙箱 token 不是 owner → 读写都 `WinError 5`。用 `tests/conftest.py` 的 `tmp_dir`（`Path.mkdir`，默认权限）。

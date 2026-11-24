@@ -8,7 +8,7 @@ import urllib.error
 import urllib.request
 from typing import Callable
 
-from ..cache import JsonlCache, embed_key, now_str
+from evalrunner.cache import JsonlCache, embed_key, now_str
 
 PostJson = Callable[[str, dict, dict, float], dict]
 

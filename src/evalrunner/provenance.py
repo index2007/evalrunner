@@ -13,8 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
 
-from .dataset import dataset_hash
-from .models import EvalCase
+from evalrunner.dataset import dataset_hash
+from evalrunner.models import EvalCase
 
 
 class ProvenanceError(RuntimeError):
