@@ -24,7 +24,7 @@ def cosine(a: list[float], b: list[float]) -> float:
 
 class SemanticScorer:
     name = "semantic_sim"
-    version = "v1"
+    version = "v2"
     requires_judge = False
     requires_embedding = True
 
@@ -35,6 +35,8 @@ class SemanticScorer:
         self.params = {"threshold": threshold, "max_chars": max_chars}
 
     def score(self, case: EvalCase, output: CaseOutput) -> Score:
+        if case.expected.must_abstain:
+            return self._na(case, {"applicable": False, "reason": "must_abstain"})
         terms = [t.strip() for t in case.expected.answer_terms if t.strip()]
         if not terms:
             return self._na(case, {"reason": "no_answer_terms"})

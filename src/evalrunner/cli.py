@@ -57,6 +57,7 @@ def _prompt_version(args: argparse.Namespace) -> str | None:
 
 
 def _build_scorers(args: argparse.Namespace, env: dict[str, str], cache):
+    from .scorers.abstain import AbstainScorer
     from .clients.embed import EmbeddingClient
     from .clients.judge import JudgeClient
     from .scorers.judge import PROMPT_VERSION, JudgeScorer
@@ -91,6 +92,8 @@ def _build_scorers(args: argparse.Namespace, env: dict[str, str], cache):
                 keyword_first=not args.no_keyword_first,
             )
         )
+    # 拒答样本只由它判；缺了它，must_abstain 的 10 条就没有任何 scorer 有 valid 值
+    scorers.append(AbstainScorer())
     return scorers
 
 

@@ -100,7 +100,7 @@ def test_negative_case_is_not_applicable():
     client = FakeClient()
     score = JudgeScorer(client).score(negative, output("今天晴"))
     assert score.value is None
-    assert score.detail["reason"] == "no_answer_terms"
+    assert score.detail["reason"] == "must_abstain"
 
 
 def test_multi_term_gold_goes_into_one_prompt():

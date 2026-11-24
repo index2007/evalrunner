@@ -37,7 +37,7 @@ VERDICT_VALUE = {"correct": 1.0, "partial": 0.5, "wrong": 0.0}
 
 class JudgeScorer:
     name = "llm_judge"
-    version = "v1"
+    version = "v2"
     requires_judge = True
     requires_embedding = False
 
@@ -47,6 +47,9 @@ class JudgeScorer:
         self.params = {"keyword_first": keyword_first, "prompt_version": PROMPT_VERSION}
 
     def score(self, case: EvalCase, output: CaseOutput) -> Score:
+        if case.expected.must_abstain:
+            # 拒答样本判"该不该拒答"，不判"拒答理由像不像 gold"；别浪费一次 judge 调用
+            return self._na(case, {"applicable": False, "reason": "must_abstain"})
         terms = [t.strip() for t in case.expected.answer_terms if t.strip()]
         if not terms:
             return self._na(case, {"reason": "no_answer_terms"})

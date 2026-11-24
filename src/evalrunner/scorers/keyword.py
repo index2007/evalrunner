@@ -13,12 +13,22 @@ from . import answer_text
 
 class KeywordScorer:
     name = "keyword_hit"
-    version = "v1"
+    version = "v2"
     requires_judge = False
     requires_embedding = False
     params: dict = {}
 
     def score(self, case: EvalCase, output: CaseOutput) -> Score:
+        if case.expected.must_abstain:
+            # 拒答样本由 abstain_guard 判；关键词命中没有意义（keywords 通常为空）
+            return Score(
+                case_id=case.case_id,
+                scorer=self.name,
+                version=self.version,
+                value=None,
+                passed=False,
+                detail={"applicable": False, "reason": "must_abstain"},
+            )
         keywords = [k for k in case.expected.keywords if k.strip()]
         if not keywords:
             return Score(

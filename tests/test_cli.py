@@ -76,7 +76,10 @@ def test_successful_run_writes_scores(workspace, capsys):
     assert "run_id: r1" in out and "cases=2" in out
     with Store(workspace / "runs" / "eval.db") as store:
         assert store.count("runs") == 1
-        assert len(store.scores_for("r1")) == 2
+        scores = store.scores_for("r1")
+        # 2 条正样本 × (keyword_hit + abstain_guard 不适用)；拒答口径始终有 scorer 产出
+        assert len(scores) == 4
+        assert {s.scorer for s in scores} == {"keyword_hit", "abstain_guard"}
 
 
 def test_duplicate_run_id_exits_one(workspace, capsys):
