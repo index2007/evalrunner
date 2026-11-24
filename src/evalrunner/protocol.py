@@ -20,3 +20,14 @@ class Scorer(Protocol):
     requires_embedding: bool
 
     def score(self, case: EvalCase, output: CaseOutput) -> Score: ...
+
+
+@runtime_checkable
+class PreparableScorer(Protocol):
+    """可选钩子：拿全量 case/output 做一次批量准备（如远程 embedding 一次发完）。
+
+    只为把"每条 case 一次远程调用"收敛成"整轮一次"。Runner 在打分前调用一次；
+    没有这个方法的 scorer 不受影响。prepare 失败不应中断运行——逐 case 的 score 会各自记录错误。
+    """
+
+    def prepare(self, cases: list[EvalCase], outputs: list[CaseOutput]) -> None: ...

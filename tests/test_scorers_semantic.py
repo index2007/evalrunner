@@ -25,10 +25,12 @@ class FakeEmbedder:
     def __init__(self, vectors):
         self.vectors = vectors
         self.requests = 0
+        self.batches: list[list[str]] = []
         self.cache = FakeCache()
 
     def embed_many(self, texts):
         self.requests += 1
+        self.batches.append(list(texts))
         return [self.vectors[t] for t in texts]
 
 
@@ -133,3 +135,60 @@ def test_scorer_records_no_requests_when_cache_is_used(tmp_dir):
     scorer.score(case("期望"), output("答"))
     assert len(calls) == 1
     assert client.requests == 1
+
+
+# -- 跨 case 批量预取（B.3 第一步）：一次 embed_many 覆盖全部文本 -------------------------
+def test_prepare_prefetches_every_text_in_one_call():
+    emb = FakeEmbedder({"答": [1.0, 0.0], "期望": [1.0, 0.0]})
+    scorer = SemanticScorer(emb)
+    cases = [case("期望", case_id="c1"), case("期望", case_id="c2")]
+    outputs = [output("答", case_id="c1"), output("答", case_id="c2")]
+
+    scorer.prepare(cases, outputs)
+    assert emb.requests == 1
+
+    first = scorer.score(cases[0], outputs[0])
+    second = scorer.score(cases[1], outputs[1])
+    assert emb.requests == 1, "预取过的文本不该再单独发请求"
+    assert first.value == pytest.approx(1.0)
+    assert second.value == pytest.approx(1.0)
+    assert first.detail["prefetched"] is True
+
+
+def test_prepare_dedupes_repeated_texts():
+    emb = FakeEmbedder({"答": [1.0, 0.0], "期望": [1.0, 0.0]})
+    scorer = SemanticScorer(emb)
+    cases = [case("期望", case_id="c1"), case("期望", case_id="c2"), case("期望", case_id="c3")]
+    outputs = [output("答", case_id=f"c{i}") for i in (1, 2, 3)]
+
+    scorer.prepare(cases, outputs)
+    assert emb.batches == [["答", "期望"]]
+
+
+def test_prepare_skips_cases_that_would_not_be_scored():
+    emb = FakeEmbedder({"答": [1.0, 0.0]})
+    scorer = SemanticScorer(emb)
+    abstain = EvalCase(case_id="n1", input="任意", expected=Expected(must_abstain=True))
+    bare = EvalCase(case_id="n2", input="任意", expected=Expected(doc_urls=["https://x"]))
+    cases = [case("期望", case_id="c1"), abstain, bare]
+    outputs = [output("答", case_id="c1"), output("答", case_id="n1"), output("答", case_id="n2")]
+
+    scorer.prepare(cases, outputs)
+    # 只有 c1 的候选与 answer_term 进预取；abstain、无 answer_terms 的用例跳过
+    assert emb.batches == [["答", "期望"]]
+
+
+def test_prepare_failure_falls_back_to_per_case_calls():
+    class BrokenEmbedder(FakeEmbedder):
+        def embed_many(self, texts):
+            self.requests += 1
+            raise RuntimeError("batch down")
+
+    emb = BrokenEmbedder({"答": [1.0, 0.0], "期望": [1.0, 0.0]})
+    scorer = SemanticScorer(emb)
+    cases = [case("期望", case_id="c1")]
+    outputs = [output("答", case_id="c1")]
+
+    scorer.prepare(cases, outputs)  # 不抛：批量失败留给逐 case 记录
+    with pytest.raises(RuntimeError, match="batch down"):
+        scorer.score(cases[0], outputs[0])

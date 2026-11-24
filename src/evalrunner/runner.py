@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from evalrunner.models import Answer, CaseOutput, EvalCase, RunRecord, Score
+from evalrunner.protocol import PreparableScorer
 from evalrunner.provenance import Provenance
 
 
@@ -87,8 +88,23 @@ class Runner:
         )
 
     # -- 打分 ---------------------------------------------------
+    def _prepare(self, cases: list[EvalCase], outputs: list[CaseOutput]) -> None:
+        """给支持批量预取的 scorer 一次机会（如整轮只发一次 embedding）。
+
+        失败不中断：逐 case 的 score 会重新尝试，错误各自落到那条 Score 的 detail 里，
+        与"没有预取"时的行为一致。
+        """
+        for scorer in self.scorers:
+            if not isinstance(scorer, PreparableScorer):
+                continue
+            try:
+                scorer.prepare(cases, outputs)
+            except Exception:
+                continue
+
     def _score(self, cases: list[EvalCase], outputs: list[CaseOutput]) -> list[Score]:
         by_id = {c.case_id: c for c in cases}
+        self._prepare(cases, outputs)
         scores: list[Score] = []
         for output in outputs:
             case = by_id.get(output.case_id)

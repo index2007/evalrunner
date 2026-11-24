@@ -213,3 +213,44 @@ def test_run_id_contains_sut_and_short_sha():
     run_id = make_run_id("oncall-replay", "c1f712e" + "0" * 33)
     assert "oncall-replay" in run_id and run_id.endswith("c1f712e")
     assert run_id[:4].isdigit()
+
+
+# -- 批量预取钩子（B.3 第一步）：Runner 先调一次 prepare，再逐条 score -------------------
+class PreparableScorer:
+    name = "prep"
+    version = "v1"
+    requires_judge = False
+    requires_embedding = True
+
+    def __init__(self):
+        self.events: list[str] = []
+
+    def prepare(self, cases, outputs):
+        self.events.append(f"prepare:{len(cases)}")
+
+    def score(self, c, output):
+        self.events.append(f"score:{c.case_id}")
+        return Score(case_id=c.case_id, scorer=self.name, version=self.version, value=1.0, passed=True)
+
+
+def test_runner_calls_prepare_once_before_any_scoring():
+    scorer = PreparableScorer()
+    Runner(FakeSUT(), [scorer]).run([case("c0"), case("c1")], PROV)
+    assert scorer.events[0] == "prepare:2"
+    assert all(event.startswith("score:") for event in scorer.events[1:])
+    assert len([e for e in scorer.events if e.startswith("prepare:")]) == 1
+
+
+def test_runner_leaves_scorers_without_prepare_alone():
+    scorer = CountingScorer()
+    outcome = Runner(FakeSUT(), [scorer]).run([case("c0")], PROV)
+    assert len(outcome.scores) == 1
+
+
+def test_prepare_failure_does_not_abort_the_run():
+    class BrokenPreparable(PreparableScorer):
+        def prepare(self, cases, outputs):
+            raise RuntimeError("prefetch down")
+
+    outcome = Runner(FakeSUT(), [BrokenPreparable()]).run([case("c0")], PROV)
+    assert [s.value for s in outcome.scores] == [1.0]

@@ -2,7 +2,7 @@
 
 轻量级 LLM 评测/回归工具：JSONL 用例 → 多 scorer 打分 → SQLite 落库 → 与基线 diff 出退化清单。
 
-**状态：D1 契约层 + D2 四个 scorer + D3 Runner/SQLite + D4 diff/报告 完成（260 条离线测试 + 3 条真实 API 冒烟全绿）。下一站 D5 人工校准实验。**
+**状态：D1 契约层 + D2 四个 scorer + D3 Runner/SQLite + D4 diff/报告 完成（267 条离线测试 + 3 条真实 API 冒烟全绿）。下一站 D5 人工校准实验。**
 
 首个被测对象（SUT）是 `oncall-copilot`（只读，通过 HTTP 或结果文件交互，不共享代码与 venv）。
 
@@ -122,7 +122,7 @@ src/       evalrunner/
              sut.py sut_http.py provenance.py runner.py store.py diff.py report.py calibration.py
              clients/   embed.py（远程 embedding）judge.py（GLM）
              scorers/   keyword.py semantic.py judge.py abstain.py
-tests/     260 条离线 + 3 live + fixtures/cases_mini.jsonl
+tests/     267 条离线 + 3 live + fixtures/cases_mini.jsonl
 runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建）
 ```
 
@@ -134,7 +134,7 @@ runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建
 | Scorer 协议 | `src/evalrunner/protocol.py` | 运行时 `isinstance` 检查，缺 version 不算 scorer |
 | 文本标准化 + 关键词匹配 | `src/evalrunner/text.py` | 15 条边界测试；gold 自命中 37/40（下限 36 已钉进测试） |
 | 两个缓存（embedding / judge） | `src/evalrunner/cache.py` | 只追加；改 model/正文/提示词版本必未命中 |
-| 远程 embedding 客户端 | `src/evalrunner/clients/embed.py` | 批量、去重、4xx 不重试、5xx 重试、跨实例复用落盘缓存 |
+| 远程 embedding 客户端 | `src/evalrunner/clients/embed.py` | 批量、去重、4xx 不重试、5xx 重试、跨实例复用落盘缓存；`prepare()` 整轮一次预取（37 次请求 → 5 次） |
 | GLM judge 客户端 | `src/evalrunner/clients/judge.py` | JSON 解析容错、空串重试、`max_tokens<512` 直接拒绝 |
 | 四个 scorer | `src/evalrunner/scorers/` | keyword / semantic / judge / abstain_guard；拒答样本只由 `abstain_guard` 判（A.6） |
 | raw→EvalCase 转换 | `src/evalrunner/dataset.py` | 50 条、40 正 10 负、逐字段与 raw 一致 |

@@ -33,6 +33,28 @@ class SemanticScorer:
         self.threshold = threshold
         self.max_chars = max_chars
         self.params = {"threshold": threshold, "max_chars": max_chars}
+        # 批量预取的文本 → 向量；键是截断后的文本，与缓存键同粒度
+        self._prefetched: dict[str, list[float]] = {}
+
+    def prepare(self, cases: list[EvalCase], outputs: list[CaseOutput]) -> None:
+        """整轮一次发完所有待 embed 文本：37 条 case 从 37 次请求降到 5 次（按 16 分块）。
+
+        只收"真会被打分"的文本，重复文本去重；失败时清空预取，让逐 case 路径各自重试并记录错误。
+        """
+        self._prefetched = {}
+        by_id = {o.case_id: o for o in outputs}
+        texts: dict[str, None] = {}  # 兼作有序去重集合
+        for case in cases:
+            truncated = self._truncated_texts(case, by_id.get(case.case_id))
+            for text in truncated or []:
+                texts[text] = None
+        if not texts:
+            return
+        try:
+            vectors = self.embedder.embed_many(list(texts))
+        except Exception:
+            return
+        self._prefetched = dict(zip(texts, vectors, strict=True))
 
     def score(self, case: EvalCase, output: CaseOutput) -> Score:
         if case.expected.must_abstain:
@@ -46,9 +68,10 @@ class SemanticScorer:
 
         texts = [candidate, *terms]
         truncated = [t[: self.max_chars] for t in texts]
+        used_prefetch = all(text in self._prefetched for text in truncated)
         before = self.embedder.cache.stats()["hit"]
         requests_before = self.embedder.requests
-        vectors = self.embedder.embed_many(truncated)
+        vectors = self._vectors(truncated)
 
         similarities = [cosine(vectors[0], vectors[i]) for i in range(1, len(vectors))]
         best = max(range(len(similarities)), key=lambda i: similarities[i])
@@ -61,6 +84,7 @@ class SemanticScorer:
             "cache_hits": self.embedder.cache.stats()["hit"] - before,
             "embed_requests": self.embedder.requests - requests_before,
             "truncated": any(len(t) > self.max_chars for t in texts),
+            "prefetched": used_prefetch,
         }
         return Score(
             case_id=case.case_id,
@@ -70,6 +94,26 @@ class SemanticScorer:
             passed=cos_raw >= self.threshold,
             detail=detail,
         )
+
+    def _truncated_texts(self, case: EvalCase, output: CaseOutput | None) -> list[str] | None:
+        """这条 case 会被打分的文本；不适用（拒答/无 answer_terms/空输出）返回 None。"""
+        if case.expected.must_abstain or output is None:
+            return None
+        terms = [t.strip() for t in case.expected.answer_terms if t.strip()]
+        if not terms:
+            return None
+        candidate = answer_top1(output)
+        if not candidate.strip():
+            return None
+        return [text[: self.max_chars] for text in [candidate, *terms]]
+
+    def _vectors(self, truncated: list[str]) -> list[list[float]]:
+        """优先用预取；缺的文本才发请求（预取失败或未预取时的兜底路径）。"""
+        missing = [text for text in truncated if text not in self._prefetched]
+        if missing:
+            fetched = self.embedder.embed_many(missing)
+            self._prefetched.update(dict(zip(missing, fetched, strict=True)))
+        return [self._prefetched[text] for text in truncated]
 
     def _na(self, case: EvalCase, detail: dict) -> Score:
         return Score(
