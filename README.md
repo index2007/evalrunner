@@ -1,8 +1,8 @@
-# evalrunner
+﻿# evalrunner
 
 轻量级 LLM 评测/回归工具：JSONL 用例 → 多 scorer 打分 → SQLite 落库 → 与基线 diff 出退化清单。
 
-**状态：D1–D5 完成（契约、四个 scorer、Runner/SQLite、diff/报告、校准实验）+ D6 的 HTTP 适配器、工程欠账 B.1–B.4、B.7，以及第二个被测对象（工单分类）接通（303 条离线测试 + 3 条真实 API 冒烟全绿）。两个 SUT 已走同一套 Runner/Store/report/diff。B.8 待触发。下一步：D7 文档与演示。**
+**状态：D1–D7 主体完成（2026-11-25）。** 两个被测对象（oncall RAG + 工单分类非 RAG）共用同一套 Runner/Store/report/diff；四个 scorer；校准实验完成（AI 复核口径）；lint 门禁与回归门禁两个 workflow 已落地，本地四条命令与两条路径均验证（305 条离线测试 + 3 条 live）。剩余：Actions 首跑验证、D7 演示/简历、B.8 待触发、规范阶段 3。
 
 首个被测对象（SUT）是 `oncall-copilot`（只读，通过 HTTP 或结果文件交互，不共享代码与 venv）。
 
@@ -79,6 +79,25 @@
 
 # 真实 API 冒烟（会打 embedding 与 judge，各 1–2 次调用）
 .\.venv\Scripts\python.exe -m pytest -m live -q
+
+# 本地等价命令：CI 的四道 lint 门（不需要 Actions、不联网）
+.\.venv\Scripts\python.exe -m ruff format --check src tests
+.\.venv\Scripts\python.exe -m ruff check src tests
+.\.venv\Scripts\python.exe -m mypy
+.\.venv\Scripts\python.exe -m pytest -q
+
+# 本地等价命令：CI 的回归门禁（回放 datasets/ticket，绿路径必须退 0）
+# 红路径：把某条 decision.category 改坏后再 diff，必须退 3（见 .github/workflows/regression.yml）
+.\.venv\Scripts\python.exe -m evalrunner run --dataset datasets\ticket\cases_ticket.jsonl `
+  --sut jsonl-replay --results datasets\ticket\sut_dump_v1.jsonl --scorers label_exact `
+  --git-sha ci --model deepseek-flash --temperature 0 --prompt-version 473935d98a7e `
+  --db runs\ci\eval.db --out runs\ci\a --run-id ci-a
+.\.venv\Scripts\python.exe -m evalrunner run --dataset datasets\ticket\cases_ticket.jsonl `
+  --sut jsonl-replay --results datasets\ticket\sut_dump_v1.jsonl --scorers label_exact `
+  --git-sha ci --model deepseek-flash --temperature 0 --prompt-version 473935d98a7e `
+  --db runs\ci\eval.db --out runs\ci\b --run-id ci-b
+.\.venv\Scripts\python.exe -m evalrunner diff --db runs\ci\eval.db `
+  --baseline ci-a --candidate ci-b --out runs\ci\diff --fail-on-regression
 ```
 
 ## 四个 scorer 的口径（改了就升 version）
@@ -138,16 +157,19 @@ Cohen's κ 也算不出来（缺第二个人）。
 ## 目录
 
 ```
-docs/      交接与契约 + D1/D2/D3/D4 计划与执行记录
+docs/      交接与契约 + D1/D2/D3/D4/D6 计划与执行记录
 datasets/  oncall_cases_raw.jsonl（原始，只读）
            oncall_cases.jsonl（EvalCase，脚本生成）
            case_ids.txt（case_id 账本，只增不删）
+           ticket/（第二个 SUT 的 40 条 cases + v1 dump，CI 回放用；溯源见 PROVENANCE.md）
+.github/   workflows/lint.yml（ruff format/check + mypy + pytest）
+           workflows/regression.yml（回放两遍必须无退化；改坏一条必须退 3）
 src/       evalrunner/
              models.py protocol.py dataset.py text.py cache.py env.py cli.py
              sut.py sut_http.py provenance.py runner.py store.py diff.py report.py calibration.py
              clients/   embed.py（远程 embedding）judge.py（GLM）
              scorers/   keyword.py semantic.py judge.py abstain.py
-tests/     303 条离线 + 3 live + fixtures/cases_mini.jsonl
+tests/     305 条离线 + 3 live + fixtures/cases_mini.jsonl
 runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建）
 ```
 
@@ -174,6 +196,9 @@ runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建
 | baseline diff | `src/evalrunner/diff.py` | 五类变化（改善/退化/不适用/新增/消失）+ `dataset_mismatch` 警告；17 条测试 |
 | 双格式报告 | `src/evalrunner/report.py` | run/diff 各出 Markdown + JSON；13 条测试；缺键渲染 `—` 不炸 |
 | `diff` 子命令 | `src/evalrunner/cli.py` | `--fail-on-regression` 退 3 且强制显式 `--candidate`；隐式候选打警示并写进报告；`run` 同时落 `eval.db` + `run.md` + `run.json` |
+| `diff` 子命令 | `src/evalrunner/cli.py` | `--fail-on-regression` 退 3 且强制显式 `--candidate`；隐式候选打警示并写进报告；`run` 同时落 `eval.db` + `run.md` + `run.json` |
+| 静态门禁 | `pyproject.toml` + `.github/workflows/lint.yml` | `ruff format --check` / `ruff check` / `mypy` / `pytest` 四道门；ruff 从 53 条清到 0，ruff/mypy 配置入库 |
+| 回归门禁 | `.github/workflows/regression.yml` + `datasets/ticket/` | 回放两遍必须 0 退化；故意改坏一条决策必须退 3（断言退出码，不让主分支常态变红） |
 
 当前数据集 hash：`c4ac9c5217e90be042b47ccc12c504de0701a1b326134cd86bd5abbeb2c171f2`（测试里锁住）。
 

@@ -1,0 +1,104 @@
+name: regression
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  DATASET: datasets/ticket/cases_ticket.jsonl
+  DUMP: datasets/ticket/sut_dump_v1.jsonl
+  PROMPT_VERSION: "473935d98a7e"
+  MODEL: deepseek-flash
+
+jobs:
+  # 绿路径：同一份 dump 跑两遍，diff 必须无退化（证明门禁本身不误报）
+  no-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: 跑基线 A 与候选 B（回放，0 成本）
+        run: |
+          for run_id in ci-a ci-b; do
+            evalrunner run \
+              --dataset "$DATASET" --sut jsonl-replay --results "$DUMP" \
+              --scorers label_exact \
+              --git-sha ci --model "$MODEL" --temperature 0 --prompt-version "$PROMPT_VERSION" \
+              --db runs/ci.db --out "runs/$run_id" --run-id "$run_id"
+          done
+
+      - name: diff 必须无退化
+        run: |
+          evalrunner diff --db runs/ci.db --baseline ci-a --candidate ci-b \
+            --out runs/ci-diff --fail-on-regression
+
+  # 红路径：故意改坏一条决策，门禁必须退 3。这一步"预期失败"，所以断言退出码而不是让 job 红。
+  gate-catches-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: 跑基线
+        run: |
+          evalrunner run \
+            --dataset "$DATASET" --sut jsonl-replay --results "$DUMP" \
+            --scorers label_exact \
+            --git-sha ci --model "$MODEL" --temperature 0 --prompt-version "$PROMPT_VERSION" \
+            --db runs/ci.db --out runs/ci-base --run-id ci-base
+
+      - name: 造一份被改坏的 dump（t001 的类别从 INFRA 改成 BILLING）
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          src = Path("datasets/ticket/sut_dump_v1.jsonl")
+          rows = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line.strip()]
+          hit = 0
+          for row in rows:
+              decision = (row.get("extra") or {}).get("decision")
+              if row["case_id"] == "t001" and isinstance(decision, dict):
+                  decision["category"] = "BILLING"
+                  hit += 1
+          assert hit == 1, f"t001 没有可改的 decision（命中 {hit} 条）"
+          out = Path("runs/broken.jsonl")
+          out.parent.mkdir(parents=True, exist_ok=True)
+          out.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
+          print("wrote", out, len(rows), "rows")
+          PY
+
+      - name: 跑被改坏的候选
+        run: |
+          evalrunner run \
+            --dataset "$DATASET" --sut jsonl-replay --results runs/broken.jsonl \
+            --scorers label_exact \
+            --git-sha ci --model "$MODEL" --temperature 0 --prompt-version "$PROMPT_VERSION" \
+            --db runs/ci.db --out runs/ci-broken --run-id ci-broken
+
+      - name: 门禁必须退 3（断言，不让这步变成假绿）
+        run: |
+          set +e
+          evalrunner diff --db runs/ci.db --baseline ci-base --candidate ci-broken \
+            --out runs/ci-broken-diff --fail-on-regression
+          code=$?
+          echo "diff exit=$code"
+          test "$code" -eq 3
