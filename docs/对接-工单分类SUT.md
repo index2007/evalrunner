@@ -143,14 +143,18 @@ $T = "C:\Users\chuan\Documents\deepseek-harness\ticket-classifier-workspace\hand
 .\.venv\Scripts\python.exe -m evalrunner diff --baseline <v0-run-id> --candidate <v1-run-id> --out runs/ticket-diff
 ```
 
-**预期数字**（我方复算，接通后用来验收）：
+**实际数字**（2026-11-25 接通后端到端跑出来，见 §7）：
 
 | 指标 | v1 | v0 |
 |---|---|---|
-| `label_exact.pass_rate` | 38/40 = 0.950 | 32/40 = 0.800 |
-| `abstain_guard.pass_rate` | 6/6 = 1.000 | 6/6 = 1.000 |
+| `label_exact.pass_rate`（分母 34） | 32/34 = **0.941** | 26/34 = **0.765** |
+| `abstain_guard.pass_rate`（分母 6） | 6/6 = 1.000 | 6/6 = 1.000 |
+| 类别命中合计（含拒答判对） | 38/40 = 0.950 | 32/40 = 0.800 |
 | `n_errors` | 0 | 0 |
-| diff（v0→v1）`label_exact` | 应为 **improved 6**、regressed 0 | — |
+| diff（v0→v1） | **improved 7 / regressed 1**（`t024`）/ unchanged 72 | — |
+
+> 两个 scorer 的分母不同，别把 `label_exact 0.941` 与"总体 38/40 = 0.95"混着说：
+> 0.941 是"该给类别的 34 条里对了 32 条"，另外 6 条拒答由 `abstain_guard` 单独判。
 
 数据集 hash `3d2cdfee…` 接通后写进测试锁住，防止用例被悄悄改动。
 
@@ -182,3 +186,45 @@ $T = "C:\Users\chuan\Documents\deepseek-harness\ticket-classifier-workspace\hand
 
 完成后，`docs/周计划与验收.md` 第 5 条（两个 SUT 走同一套 Runner）即可打勾，
 证据是：同一 `Runner`/`Store`/`report`/`diff` 代码路径，输入只有 `--sut` 与 `--scorers` 不同。
+
+---
+
+## 7. 执行记录（2026-11-25，已完成）
+
+### 7.1 代码
+
+| 文件 | 内容 | 测试 |
+|---|---|---|
+| `src/evalrunner/sut_jsonl.py` | `JsonlReplaySUT`（`name="jsonl-replay"`）：字段搬运、text 缺失回退 units 拼接、缺行返回 error、`extra` 原样透传 | `tests/test_sut_jsonl.py` 8 条 |
+| `src/evalrunner/scorers/label.py` | `LabelExactScorer`（`label_exact` v1）：`decision.category == keywords[0]`；拒答不适用；**缺 `decision` 记 0 分而不是不适用**（否则 SUT 崩掉时分母变小） | `tests/test_scorers_label.py` 6 条 |
+| `src/evalrunner/cli.py` | `--sut jsonl-replay`；`--scorers`（逗号分隔，未知名字由 argparse 退 2）；`abstain_guard` 始终补上 | `tests/test_cli.py` +4 |
+
+全量：**303 passed**（原 285 + 18）；mypy 29 文件无错。
+
+### 7.2 端到端实跑
+
+```powershell
+# 两次 run 用各自的 --out，避免 run.md / run.json 互相覆盖（DB 共用一份）
+.\.venv\Scripts\python.exe -m evalrunner run --dataset "...\handoff\cases_ticket.jsonl" `
+  --sut jsonl-replay --scorers label_exact --model deepseek-flash --temperature 0 `
+  --db runs\ticket\eval.db --out runs\ticket\v1 --results "...\handoff\sut_dump_ticket.jsonl" `
+  --git-sha a771fda... --prompt-version 473935d98a7e --run-id ticket-v1
+# v0 同理：--results sut_dump_ticket_v0.jsonl、不同 git-sha / prompt-version、--out runs\ticket\v0
+
+.\.venv\Scripts\python.exe -m evalrunner diff --db runs\ticket\eval.db `
+  --baseline ticket-v0 --candidate ticket-v1 --out runs\ticket\diff --fail-on-regression
+```
+
+结果：v1 `label_exact 32/34 = 0.941`、`abstain_guard 6/6`、0 error、成本 ¥0.0226（SUT 侧成本，来自 dump）；
+v0 `26/34 = 0.765`、`6/6`、¥0.0176。diff `improved 7 / regressed 1 / unchanged 72`，`--fail-on-regression` 退 **3**。
+
+### 7.3 一处意外的真实信号
+
+v0→v1 不是"纯改善"：**7 条变对、1 条变错**（`t024` 在 v0 被判 `DATA` 正确，v1 改判 `APP` 错）。
+对方 `accuracy.md` 只报了各自的总准确率（80% → 95%），看不出这条回归——这正是 diff 门禁存在的理由，
+也说明 `--fail-on-regression` 在这类"换 prompt"的改动上会真的拦下来。要不要接受这条回归是人的决定，不是工具的。
+
+### 7.4 已知小坑
+
+- 同一次 `--out` 跑两个 run 会互相覆盖 `run.md` / `run.json`（DB 不受影响）。要么各自给 `--out`，要么后跑的那个覆盖。已在上面命令里规避。
+- `run.md` 把 `git_sha` / `model` / `prompt_version` 标成「人工声明」是对的：manifest 不是我方 `read_sidecar` 认的格式，这几项只能手传。

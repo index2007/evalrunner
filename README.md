@@ -2,7 +2,7 @@
 
 轻量级 LLM 评测/回归工具：JSONL 用例 → 多 scorer 打分 → SQLite 落库 → 与基线 diff 出退化清单。
 
-**状态：D1–D5 完成（契约、四个 scorer、Runner/SQLite、diff/报告、校准实验）+ D6 的 HTTP 适配器与工程欠账 B.1–B.4、B.7（285 条离线测试 + 3 条真实 API 冒烟全绿）；B.8（判分并发独立旋钮）已写入计划待触发。下一步：第二被测对象（需求已交付独立工作区）、D7 文档与演示。**
+**状态：D1–D5 完成（契约、四个 scorer、Runner/SQLite、diff/报告、校准实验）+ D6 的 HTTP 适配器、工程欠账 B.1–B.4、B.7，以及第二个被测对象（工单分类）接通（303 条离线测试 + 3 条真实 API 冒烟全绿）。两个 SUT 已走同一套 Runner/Store/report/diff。B.8 待触发。下一步：D7 文档与演示。**
 
 首个被测对象（SUT）是 `oncall-copilot`（只读，通过 HTTP 或结果文件交互，不共享代码与 venv）。
 
@@ -56,6 +56,15 @@
   --dataset datasets/oncall_cases.jsonl --sut oncall-ask-sse `
   --base-url http://127.0.0.1:8017 --resolve-hits `
   --dump runs/http_dump.jsonl --dump-variant http ...
+
+# 第二个被测对象（非 RAG 的工单分类）：回放 schema v1 dump，只跑 label_exact + abstain_guard
+# 关键词口径在这种任务上恒命中（候选会复述工单原文），所以显式关掉，见 docs/对接-工单分类SUT.md
+.\.venv\Scripts\python.exe -m evalrunner run `
+  --dataset <ticket>\handoff\cases_ticket.jsonl --sut jsonl-replay `
+  --results <ticket>\handoff\sut_dump_ticket.jsonl --scorers label_exact `
+  --git-sha a771fda08e477d01a91746d9ae1536751d9543a8 `
+  --model deepseek-flash --temperature 0 --prompt-version 473935d98a7e `
+  --db runs\ticket\eval.db --out runs\ticket\v1 --run-id ticket-v1
 
 # 与基线对比：五类变化（改善 / 退化 / 变为不适用 / 新增 / 消失），出 diff.md + diff.json
 # 不给 --candidate 时会隐式取最新 run，并打警示 + 在报告里标 [隐式]
@@ -137,7 +146,7 @@ src/       evalrunner/
              sut.py sut_http.py provenance.py runner.py store.py diff.py report.py calibration.py
              clients/   embed.py（远程 embedding）judge.py（GLM）
              scorers/   keyword.py semantic.py judge.py abstain.py
-tests/     285 条离线 + 3 live + fixtures/cases_mini.jsonl
+tests/     303 条离线 + 3 live + fixtures/cases_mini.jsonl
 runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建）
 ```
 
@@ -157,6 +166,7 @@ runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建
 | case_id 账本 | 同上 | 只增；退役只告警不删 |
 | CLI | `src/evalrunner/cli.py` | `convert`/`run`/`diff`/`calibrate` 全部可用；`--sut` 支持 replay 与 `/v1/ask` SSE |
 | SUT 适配器 | `src/evalrunner/sut.py` | `SUTAdapter` 协议 + `ReplaySUT`（variant 过滤、缺行报错、旧 dump 没有 context_urls） |
+| 第二个 SUT（非 RAG） | `src/evalrunner/sut_jsonl.py` + `scorers/label.py` | `jsonl-replay`（schema v1 回放）+ `label_exact`（类别精确命中）；`--scorers` 可只开需要的 scorer，`abstain_guard` 始终补上 |
 | 溯源装配 | `src/evalrunner/provenance.py` | 缺 git_sha/model/temperature/prompt_version 直接拒绝；每字段标 measured/declared |
 | Runner | `src/evalrunner/runner.py` | SUT 与打分都受控并发（峰值可测）、异常重试、墙钟补时、scorer 崩溃不毁运行；`totals` 记分段耗时与 `embedding_http_requests`（B.7） |
 | SQLite 三表 | `src/evalrunner/store.py` | 单事务写入、`run_id` 重复拒绝、按 run 查 150 行逐条分数 |

@@ -191,3 +191,83 @@ def test_diff_explicit_candidate_has_no_warning(tmp_dir, capsys):
     captured = capsys.readouterr()
     assert "隐式" not in captured.err
     assert "[隐式]" not in captured.out
+
+
+def ticket_args(workspace):
+    return [
+        "run",
+        "--dataset", str(workspace / "cases.jsonl"),
+        "--sut", "jsonl-replay",
+        "--results", str(workspace / "ticket_dump.jsonl"),
+        "--out", str(workspace / "runs"),
+        "--cache", str(workspace / "cache.jsonl"),
+        "--env-file", str(workspace / "empty.env"),
+        "--scorers", "label_exact",
+        "--git-sha", "a771fda",
+        "--model", "deepseek-flash",
+        "--temperature", "0",
+        "--prompt-version", "473935d98a7e",
+    ]
+
+
+@pytest.fixture
+def ticket_workspace(tmp_dir):
+    cases = [
+        EvalCase(case_id="t1", input="x", expected=Expected(keywords=["INFRA"])),
+        EvalCase(case_id="t2", input="x", expected=Expected(keywords=[], must_abstain=True)),
+    ]
+    dataset.write_cases(tmp_dir / "cases.jsonl", cases)
+    base = {
+        "units": ["基础设施与网络：证书过期", "优先级 P2"],
+        "text": "类别：INFRA",
+        "citations": [],
+        "retrieved_urls": [],
+        "context_urls": [],
+        "error": None,
+        "latency_ms": 1000.0,
+        "ttft_ms": None,
+        "cost_cny": 0.0006,
+    }
+    rows = [
+        dict(base, case_id="t1", abstained=False,
+             extra={"decision": {"category": "INFRA", "priority": "P2"}, "rule_gate": "passed"}),
+        dict(base, case_id="t2", units=[], text="缺标题", abstained=True,
+             extra={"decision": None, "rule_gate": "short"}),
+    ]
+    (tmp_dir / "ticket_dump.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8"
+    )
+    (tmp_dir / "empty.env").write_text("", encoding="utf-8")
+    return tmp_dir
+
+
+def test_jsonl_replay_with_label_exact(ticket_workspace, capsys):
+    assert main(ticket_args(ticket_workspace) + ["--run-id", "ticket-1"]) == 0
+    out = capsys.readouterr().out
+    assert "sut:    jsonl-replay" in out and "label_exact" in out
+    with Store(ticket_workspace / "runs" / "eval.db") as store:
+        scores = store.scores_for("ticket-1")
+        assert {s.scorer for s in scores} == {"label_exact", "abstain_guard"}
+        label = [s for s in scores if s.scorer == "label_exact"]
+        assert len(label) == 2  # 两条都产出行，但只有正样本 scored
+        assert label[0].value == 1.0 and label[1].value is None
+
+
+def test_scorers_flag_limits_set_but_keeps_abstain_guard(workspace, capsys):
+    assert main(base_args(workspace) + ["--variant", "full", "--scorers", "keyword_hit", "--run-id", "r2"]) == 0
+    with Store(workspace / "runs" / "eval.db") as store:
+        assert {s.scorer for s in store.scores_for("r2")} == {"keyword_hit", "abstain_guard"}
+
+
+def test_unknown_scorer_name_is_rejected(ticket_workspace):
+    with pytest.raises(SystemExit) as exc:
+        main(ticket_args(ticket_workspace) + ["--scorers", "label_exact,nope"])
+    assert exc.value.code == 2
+
+
+def test_jsonl_replay_without_results_exits_two(ticket_workspace, capsys):
+    args = ticket_args(ticket_workspace)
+    idx = args.index("--results")
+    del args[idx:idx + 2]
+    assert main(args) == 2
+    assert "--results" in capsys.readouterr().err

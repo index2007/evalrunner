@@ -28,9 +28,25 @@ from evalrunner.runner import Runner
 from evalrunner.store import RunExistsError, Store
 from evalrunner.sut import ReplaySUT
 from evalrunner.sut_http import AskSSESUT, write_replay_dump
+from evalrunner.sut_jsonl import JsonlReplaySUT
 
 EXIT_NOT_IMPLEMENTED = 2
 EXIT_REGRESSION = 3
+
+# --scorers 可选值；label_exact 只在显式要求时加入（oncall 的 dump 没有 decision，默认加会让报告多出全是 None 的行）
+_KNOWN_SCORERS = ("keyword_hit", "semantic_sim", "llm_judge", "label_exact")
+
+
+def _scorer_list(raw: str) -> list[str]:
+    names = [x.strip() for x in raw.split(",") if x.strip()]
+    unknown = [x for x in names if x not in _KNOWN_SCORERS]
+    if unknown:
+        raise argparse.ArgumentTypeError(
+            f"未知 scorer：{', '.join(unknown)}；可选：{', '.join(_KNOWN_SCORERS)}"
+        )
+    if not names:
+        raise argparse.ArgumentTypeError("--scorers 不能为空")
+    return names
 
 
 def _cmd_convert(args: argparse.Namespace) -> int:
@@ -64,10 +80,17 @@ def _build_scorers(args: argparse.Namespace, env: dict[str, str], cache):
     from evalrunner.scorers.abstain import AbstainScorer
     from evalrunner.scorers.judge import PROMPT_VERSION, JudgeScorer
     from evalrunner.scorers.keyword import KeywordScorer
+    from evalrunner.scorers.label import LabelExactScorer
     from evalrunner.scorers.semantic import SemanticScorer
 
-    scorers: list[Scorer] = [KeywordScorer()]
-    if not args.no_embedding:
+    # 缺省（不传 --scorers）保持原有四件套；显式给了就只跑点名的那些
+    wanted: list[str] | None = getattr(args, "scorers", None)
+    wants = (lambda name: wanted is None or name in wanted)
+
+    scorers: list[Scorer] = []
+    if wants("keyword_hit"):
+        scorers.append(KeywordScorer())
+    if wants("semantic_sim") and not args.no_embedding:
         envmod.require(env, "SF_API_KEY", "SF_BASE_URL", "EMBED_MODEL")
         scorers.append(
             SemanticScorer(
@@ -80,7 +103,7 @@ def _build_scorers(args: argparse.Namespace, env: dict[str, str], cache):
                 threshold=args.threshold,
             )
         )
-    if not args.no_judge:
+    if wants("llm_judge") and not args.no_judge:
         envmod.require(env, "GLM_API_KEY", "GLM_BASE_URL")
         scorers.append(
             JudgeScorer(
@@ -94,7 +117,10 @@ def _build_scorers(args: argparse.Namespace, env: dict[str, str], cache):
                 keyword_first=not args.no_keyword_first,
             )
         )
-    # 拒答样本只由它判；缺了它，must_abstain 的 10 条就没有任何 scorer 有 valid 值
+    if wanted is not None and "label_exact" in wanted:
+        scorers.append(LabelExactScorer())
+    # 拒答样本只由它判；缺了它，must_abstain 的 10 条就没有任何 scorer 有 valid 值。
+    # 它不联网、不花钱，所以无论 --scorers 怎么点都补上。
     scorers.append(AbstainScorer())
     return scorers
 
@@ -114,6 +140,14 @@ def _build_sut(args: argparse.Namespace):
             print(f"dump 里有多个档位 {variants}，请用 --variant 指定一个", file=sys.stderr)
             return None
         return sut
+    if args.sut == "jsonl-replay":
+        if not args.results:
+            print("jsonl-replay 需要 --results 指向 schema v1 的 dump JSONL", file=sys.stderr)
+            return None
+        if not args.results.exists():
+            print(f"dump 不存在：{args.results}", file=sys.stderr)
+            return None
+        return JsonlReplaySUT(args.results)
     if args.sut == "oncall-ask-sse":
         return AskSSESUT(
             args.base_url,
@@ -121,7 +155,7 @@ def _build_sut(args: argparse.Namespace):
             resolve_hits=args.resolve_hits,
             timeout=args.http_timeout,
         )
-    print(f"未知 SUT：{args.sut}（可选 oncall-replay / oncall-ask-sse）", file=sys.stderr)
+    print(f"未知 SUT：{args.sut}（可选 oncall-replay / oncall-ask-sse / jsonl-replay）", file=sys.stderr)
     return None
 
 
@@ -355,8 +389,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_run = sub.add_parser("run", help="跑数据集打分落库（D3）")
     p_run.add_argument("--dataset", required=True, type=Path)
-    p_run.add_argument("--sut", required=True, help="适配器名：oncall-replay / oncall-ask-sse")
-    p_run.add_argument("--results", type=Path, help="replay 用的 dump JSONL")
+    p_run.add_argument("--sut", required=True, help="适配器名：oncall-replay / oncall-ask-sse / jsonl-replay")
+    p_run.add_argument("--results", type=Path, help="replay 用的 dump JSONL（oncall 或 schema v1）")
     p_run.add_argument("--variant", help="dump 里的档位名（bm25/vector/hybrid/hybrid_rerank/full）")
     p_run.add_argument("--base-url", default="http://127.0.0.1:8017", help="oncall-ask-sse 的服务地址")
     p_run.add_argument("--top-n", type=int, help="oncall-ask-sse 的 top_n（缺省按服务端配置）")
@@ -381,6 +415,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--no-judge", action="store_true", help="不跑 judge（省时间，CI 用）")
     p_run.add_argument("--no-embedding", action="store_true", help="不跑语义 scorer")
     p_run.add_argument("--no-keyword-first", action="store_true", help="judge 不使用关键词先判")
+    p_run.add_argument(
+        "--scorers",
+        type=_scorer_list,
+        help="只跑点名的 scorer（逗号分隔）；可选 keyword_hit/semantic_sim/llm_judge/label_exact，abstain_guard 总会加上",
+    )
     p_run.add_argument("--repo", type=Path, help="被测仓库路径（只读 .git 取 HEAD sha）")
     p_run.add_argument("--sidecar", type=Path, help="oncall 的 report_*.json，取 model/temperature")
     p_run.add_argument("--git-sha")
