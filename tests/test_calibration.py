@@ -61,7 +61,14 @@ def test_cos_rows_skips_unscored_and_uses_cos_raw():
     scores = [
         # value 被截断成 0.10，detail 里才是真值 0.90：阈值扫描必须认后者
         _semantic("c-truncated", 0.90, value=0.10),
-        Score(case_id="c-abstain", scorer="semantic_sim", version="v1", value=None, passed=False, detail={"reason": "empty_output"}),
+        Score(
+            case_id="c-abstain",
+            scorer="semantic_sim",
+            version="v1",
+            value=None,
+            passed=False,
+            detail={"reason": "empty_output"},
+        ),
     ]
     rows = cos_rows(scores)
     assert [row["case_id"] for row in rows] == ["c-truncated"]
@@ -194,9 +201,7 @@ def _render_sample(stability: dict | None) -> str:
 
 
 def test_render_contains_threshold_table():
-    stability = judge_stability(
-        {"meta": {}, "rows": [{"case_id": "c1", "verdicts": ["correct", "correct"]}]}
-    )
+    stability = judge_stability({"meta": {}, "rows": [{"case_id": "c1", "verdicts": ["correct", "correct"]}]})
     md = _render_sample(stability)
     assert "# judge 校准实验" in md
     assert "## 阈值敏感度" in md
@@ -213,9 +218,7 @@ def test_render_marks_missing_stability():
 
 
 def test_render_stability_rows_and_meta():
-    stability = judge_stability(
-        {"meta": {}, "rows": [{"case_id": "c2", "verdicts": ["correct", "partial"]}]}
-    )
+    stability = judge_stability({"meta": {}, "rows": [{"case_id": "c2", "verdicts": ["correct", "partial"]}]})
     md = _render_sample(stability)
     assert "| case_id | verdicts 分布 | stable |" in md
     assert "| c2 | correct 1 · partial 1 · wrong 0 · error 0 | False |" in md
@@ -266,10 +269,14 @@ def test_cli_calibrate_end_to_end(tmp_dir, capsys):
     code = main(
         [
             "calibrate",
-            "--db", str(db),
-            "--run-id", "r-cal",
-            "--stability", str(stability_path),
-            "--out", str(out),
+            "--db",
+            str(db),
+            "--run-id",
+            "r-cal",
+            "--stability",
+            str(stability_path),
+            "--out",
+            str(out),
         ]
     )
 
@@ -335,10 +342,14 @@ def test_cli_calibrate_labels_review_tier_wins(tmp_dir, capsys):
     code = main(
         [
             "calibrate",
-            "--db", str(db),
-            "--labels", str(labels),
-            "--stability", str(stability_path),
-            "--out", str(out),
+            "--db",
+            str(db),
+            "--labels",
+            str(labels),
+            "--stability",
+            str(stability_path),
+            "--out",
+            str(out),
         ]
     )
     assert code == 0

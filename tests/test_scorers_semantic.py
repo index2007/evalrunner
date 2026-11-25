@@ -130,9 +130,7 @@ def test_scorer_records_no_requests_when_cache_is_used(tmp_dir):
         calls.append(payload["input"])
         return {"data": [{"index": i, "embedding": [1.0, 0.0]} for i in range(len(payload["input"]))]}
 
-    client = EmbeddingClient(
-        api_key="k", base_url="https://example.test/v1", model="m", cache=cache, post=fake_post
-    )
+    client = EmbeddingClient(api_key="k", base_url="https://example.test/v1", model="m", cache=cache, post=fake_post)
     scorer = SemanticScorer(client)
     scorer.score(case("期望"), output("答"))
     scorer.score(case("期望"), output("答"))

@@ -1,4 +1,4 @@
-﻿"""数据集转换、内容级 hash、case_id 账本。口径见 docs/D1-契约.md §3。"""
+"""数据集转换、内容级 hash、case_id 账本。口径见 docs/D1-契约.md §3。"""
 
 from __future__ import annotations
 

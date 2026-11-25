@@ -89,13 +89,7 @@ def test_extra_keeps_raw_row_for_traceability(dump):
 
 def test_real_oncall_dump_is_readable(repo_root):
     """对真实转储的冒烟：d7 全量档 50 条必须都能取到。"""
-    dump = (
-        repo_root.parent
-        / "default-workspace"
-        / "oncall-copilot"
-        / "eval"
-        / "results_d7.jsonl"
-    )
+    dump = repo_root.parent / "default-workspace" / "oncall-copilot" / "eval" / "results_d7.jsonl"
     if not dump.exists():
         pytest.skip("找不到 oncall results_d7.jsonl")
     sut = ReplaySUT(dump, variant="full")

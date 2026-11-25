@@ -94,8 +94,14 @@ def test_answer_and_output_roundtrip():
 def test_score_roundtrip_and_value_bounds():
     score = _roundtrip(
         Score,
-        {"case_id": "e001", "scorer": "keyword_hit", "version": "v1", "value": 0.5, "passed": True,
-         "detail": {"hits": ["livenessProbe"], "cache_hit": False}},
+        {
+            "case_id": "e001",
+            "scorer": "keyword_hit",
+            "version": "v1",
+            "value": 0.5,
+            "passed": True,
+            "detail": {"hits": ["livenessProbe"], "cache_hit": False},
+        },
     )
     assert score.detail["cache_hit"] is False
     with pytest.raises(ValidationError, match="value 必须在"):

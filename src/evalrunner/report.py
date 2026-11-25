@@ -220,16 +220,8 @@ def render_diff_markdown(diff: Mapping[str, Any], *, candidate_note: str = "") -
         lines += ["", "本次对比无差异"]
 
     regressed = [change for change in changes if change.get("kind") == "regressed"]
-    improved = [
-        change
-        for change in changes
-        if change.get("kind") == "improved" and change.get("note") != "now_scored"
-    ]
-    gained = [
-        change
-        for change in changes
-        if change.get("kind") == "improved" and change.get("note") == "now_scored"
-    ]
+    improved = [change for change in changes if change.get("kind") == "improved" and change.get("note") != "now_scored"]
+    gained = [change for change in changes if change.get("kind") == "improved" and change.get("note") == "now_scored"]
     added = [change for change in changes if change.get("kind") == "added"]
     removed = [change for change in changes if change.get("kind") == "removed"]
     unscored = [change for change in changes if change.get("kind") == "unscored"]

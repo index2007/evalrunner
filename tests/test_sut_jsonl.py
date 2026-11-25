@@ -35,8 +35,14 @@ def dump(tmp_dir):
     path = tmp_dir / "dump.jsonl"
     rows = [
         dict(ROW),
-        dict(ROW, case_id="t2", units=[], text="缺标题，无法判断", abstained=True,
-             extra={"decision": None, "rule_gate": "short"}),
+        dict(
+            ROW,
+            case_id="t2",
+            units=[],
+            text="缺标题，无法判断",
+            abstained=True,
+            extra={"decision": None, "rule_gate": "short"},
+        ),
         dict(ROW, case_id="t3", text=None, units=["只有 units"], error="boom"),
     ]
     path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")

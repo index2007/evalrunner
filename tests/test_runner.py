@@ -175,7 +175,9 @@ def test_totals_math():
 
         def score(self, c, output):
             passed = c.case_id.endswith("0")
-            return Score(case_id=c.case_id, scorer=self.name, version=self.version, value=1.0 if passed else 0.0, passed=passed)
+            return Score(
+                case_id=c.case_id, scorer=self.name, version=self.version, value=1.0 if passed else 0.0, passed=passed
+            )
 
     outcome = Runner(FakeSUT(), [HalfScorer()]).run([case("c0"), case("c1")], PROV)
     totals = outcome.record.totals

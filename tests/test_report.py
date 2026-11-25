@@ -66,9 +66,7 @@ def _summary(changes):
     return {
         "n_cases": 50,
         "n_changes": len(changes),
-        "improved": sum(
-            1 for c in changes if c["kind"] == "improved" and c["note"] != "now_scored"
-        ),
+        "improved": sum(1 for c in changes if c["kind"] == "improved" and c["note"] != "now_scored"),
         "regressed": sum(1 for c in changes if c["kind"] == "regressed"),
         "added": sum(1 for c in changes if c["kind"] == "added"),
         "removed": sum(1 for c in changes if c["kind"] == "removed"),
@@ -169,9 +167,7 @@ def test_run_json_roundtrips_record_and_scores():
             "detail": {},
         }
     ]
-    record = _record(
-        created_at=datetime(2026, 11, 23, 10, 0, tzinfo=timezone.utc)
-    )
+    record = _record(created_at=datetime(2026, 11, 23, 10, 0, tzinfo=timezone.utc))
 
     loaded = json.loads(render_run_json(record, scores))
 

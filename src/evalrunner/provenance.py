@@ -62,7 +62,9 @@ class Provenance:
     sources: dict[str, str] = field(default_factory=dict)
 
     def required_sources(self) -> dict[str, str]:
-        missing = [k for k in ("git_sha", "dataset_hash", "model", "temperature", "prompt_version") if not getattr(self, k)]
+        missing = [
+            k for k in ("git_sha", "dataset_hash", "model", "temperature", "prompt_version") if not getattr(self, k)
+        ]
         if missing:
             raise ProvenanceError(f"溯源字段为空：{missing}")
         return self.sources

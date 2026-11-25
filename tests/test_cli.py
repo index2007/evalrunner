@@ -45,18 +45,28 @@ def workspace(tmp_dir):
 def base_args(workspace):
     return [
         "run",
-        "--dataset", str(workspace / "cases.jsonl"),
-        "--sut", "oncall-replay",
-        "--results", str(workspace / "dump.jsonl"),
-        "--out", str(workspace / "runs"),
-        "--cache", str(workspace / "cache.jsonl"),
-        "--env-file", str(workspace / "empty.env"),
+        "--dataset",
+        str(workspace / "cases.jsonl"),
+        "--sut",
+        "oncall-replay",
+        "--results",
+        str(workspace / "dump.jsonl"),
+        "--out",
+        str(workspace / "runs"),
+        "--cache",
+        str(workspace / "cache.jsonl"),
+        "--env-file",
+        str(workspace / "empty.env"),
         "--no-judge",
         "--no-embedding",
-        "--git-sha", "c1f712e",
-        "--model", "deepseek-flash",
-        "--temperature", "0",
-        "--prompt-version", "p1",
+        "--git-sha",
+        "c1f712e",
+        "--model",
+        "deepseek-flash",
+        "--temperature",
+        "0",
+        "--prompt-version",
+        "p1",
     ]
 
 
@@ -98,9 +108,10 @@ def test_missing_temperature_exits_one(workspace, capsys):
 def test_missing_results_exits_two(workspace, capsys):
     args = [a for a in base_args(workspace)]
     idx = args.index("--results")
-    del args[idx:idx + 2]
+    del args[idx : idx + 2]
     assert main(args + ["--variant", "full"]) == 2
     assert "--results" in capsys.readouterr().err
+
 
 def test_diff_out_directory_writes_both_files(tmp_dir):
     # B.6：run 的 --out 是目录，diff 以前把目录当文件写，抛 PermissionError。
@@ -125,8 +136,20 @@ def test_diff_out_directory_writes_both_files(tmp_dir):
 
     db = tmp_dir / "eval.db"
     with Store(db) as store:
-        store.save_run(RunOutcome(record=record("b"), outputs=[], scores=[Score(case_id="c1", scorer="kw", version="v1", value=0.2, passed=False)]))
-        store.save_run(RunOutcome(record=record("c"), outputs=[], scores=[Score(case_id="c1", scorer="kw", version="v1", value=0.8, passed=True)]))
+        store.save_run(
+            RunOutcome(
+                record=record("b"),
+                outputs=[],
+                scores=[Score(case_id="c1", scorer="kw", version="v1", value=0.2, passed=False)],
+            )
+        )
+        store.save_run(
+            RunOutcome(
+                record=record("c"),
+                outputs=[],
+                scores=[Score(case_id="c1", scorer="kw", version="v1", value=0.8, passed=True)],
+            )
+        )
     out_dir = tmp_dir / "reports"
     assert main(["diff", "--baseline", "b", "--candidate", "c", "--db", str(db), "--out", str(out_dir)]) == 0
     assert (out_dir / "diff.md").exists()
@@ -185,9 +208,7 @@ def test_diff_explicit_candidate_has_no_warning(tmp_dir, capsys):
     _seed_diff_runs(db, ["base", "latest"])
     out_dir = tmp_dir / "reports"
 
-    assert main(
-        ["diff", "--baseline", "base", "--candidate", "latest", "--db", str(db), "--out", str(out_dir)]
-    ) == 0
+    assert main(["diff", "--baseline", "base", "--candidate", "latest", "--db", str(db), "--out", str(out_dir)]) == 0
     captured = capsys.readouterr()
     assert "隐式" not in captured.err
     assert "[隐式]" not in captured.out
@@ -196,17 +217,28 @@ def test_diff_explicit_candidate_has_no_warning(tmp_dir, capsys):
 def ticket_args(workspace):
     return [
         "run",
-        "--dataset", str(workspace / "cases.jsonl"),
-        "--sut", "jsonl-replay",
-        "--results", str(workspace / "ticket_dump.jsonl"),
-        "--out", str(workspace / "runs"),
-        "--cache", str(workspace / "cache.jsonl"),
-        "--env-file", str(workspace / "empty.env"),
-        "--scorers", "label_exact",
-        "--git-sha", "a771fda",
-        "--model", "deepseek-flash",
-        "--temperature", "0",
-        "--prompt-version", "473935d98a7e",
+        "--dataset",
+        str(workspace / "cases.jsonl"),
+        "--sut",
+        "jsonl-replay",
+        "--results",
+        str(workspace / "ticket_dump.jsonl"),
+        "--out",
+        str(workspace / "runs"),
+        "--cache",
+        str(workspace / "cache.jsonl"),
+        "--env-file",
+        str(workspace / "empty.env"),
+        "--scorers",
+        "label_exact",
+        "--git-sha",
+        "a771fda",
+        "--model",
+        "deepseek-flash",
+        "--temperature",
+        "0",
+        "--prompt-version",
+        "473935d98a7e",
     ]
 
 
@@ -229,10 +261,15 @@ def ticket_workspace(tmp_dir):
         "cost_cny": 0.0006,
     }
     rows = [
-        dict(base, case_id="t1", abstained=False,
-             extra={"decision": {"category": "INFRA", "priority": "P2"}, "rule_gate": "passed"}),
-        dict(base, case_id="t2", units=[], text="缺标题", abstained=True,
-             extra={"decision": None, "rule_gate": "short"}),
+        dict(
+            base,
+            case_id="t1",
+            abstained=False,
+            extra={"decision": {"category": "INFRA", "priority": "P2"}, "rule_gate": "passed"},
+        ),
+        dict(
+            base, case_id="t2", units=[], text="缺标题", abstained=True, extra={"decision": None, "rule_gate": "short"}
+        ),
     ]
     (tmp_dir / "ticket_dump.jsonl").write_text(
         "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8"
@@ -268,6 +305,6 @@ def test_unknown_scorer_name_is_rejected(ticket_workspace):
 def test_jsonl_replay_without_results_exits_two(ticket_workspace, capsys):
     args = ticket_args(ticket_workspace)
     idx = args.index("--results")
-    del args[idx:idx + 2]
+    del args[idx : idx + 2]
     assert main(args) == 2
     assert "--results" in capsys.readouterr().err

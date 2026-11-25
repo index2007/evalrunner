@@ -75,7 +75,9 @@ def test_judge_key_separator_prevents_boundary_collision():
 def test_keys_are_stored_plaintext_alongside_metadata(tmp_dir):
     path = tmp_dir / "j.jsonl"
     cache = JsonlCache(path)
-    cache.put(judge_key("glm-5.3-flash", "abc123", "v1", "g", "c"), {"model": "glm-5.3-flash", "prompt_version": "abc123"})
+    cache.put(
+        judge_key("glm-5.3-flash", "abc123", "v1", "g", "c"), {"model": "glm-5.3-flash", "prompt_version": "abc123"}
+    )
     entry = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
     assert entry["model"] == "glm-5.3-flash"
     assert entry["prompt_version"] == "abc123"

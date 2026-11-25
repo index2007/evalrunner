@@ -26,9 +26,7 @@ def test_full_hit_scores_one_and_passes():
 
 
 def test_partial_hit_still_passes_but_ratio_reflects_it():
-    score = KeywordScorer().score(
-        case(["OOMKilled", "limits.memory", "Exit Code 137"]), output("根因是 OOMKilled")
-    )
+    score = KeywordScorer().score(case(["OOMKilled", "limits.memory", "Exit Code 137"]), output("根因是 OOMKilled"))
     assert score.value == 1 / 3
     assert score.passed is True  # oncall 口径：任意命中
     assert score.detail["hits"] == ["OOMKilled"]

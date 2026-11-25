@@ -312,6 +312,7 @@ def test_run_metadata_fields(tmp_dir):
     assert result["candidate"]["git_sha"] == "sha-cand"
     assert result["candidate"]["model"] == "deepseek-pro"
 
+
 def test_becoming_unscored_is_not_a_regression(tmp_dir):
     # B.6：candidate 侧 value 变成 None（scorer 不再适用）不是退化，应单独记 unscored。
     baseline = _outcome("b", [_score("c1", value=0.4, passed=False)])

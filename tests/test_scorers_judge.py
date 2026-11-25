@@ -94,9 +94,7 @@ def test_empty_output_is_not_applicable():
 
 
 def test_negative_case_is_not_applicable():
-    negative = EvalCase(
-        case_id="n1", input="今天天气如何", expected=Expected(must_abstain=True, keywords=["天气"])
-    )
+    negative = EvalCase(case_id="n1", input="今天天气如何", expected=Expected(must_abstain=True, keywords=["天气"]))
     client = FakeClient()
     score = JudgeScorer(client).score(negative, output("今天晴"))
     assert score.value is None

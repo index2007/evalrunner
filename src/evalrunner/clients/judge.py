@@ -164,9 +164,7 @@ class JudgeClient:
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:300]
             if exc.code == 429 or exc.code >= 500:
-                raise JudgeTransient(
-                    f"judge HTTP {exc.code}：{detail}", retry_after=_retry_after(exc)
-                ) from exc
+                raise JudgeTransient(f"judge HTTP {exc.code}：{detail}", retry_after=_retry_after(exc)) from exc
             raise JudgeError(f"judge HTTP {exc.code}（不重试，检查 key/模型名）：{detail}") from exc
         except (urllib.error.URLError, TimeoutError) as exc:
             raise JudgeTransient(f"judge 网络错误：{exc}") from exc

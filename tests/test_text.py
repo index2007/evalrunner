@@ -83,7 +83,9 @@ def test_gold_answers_self_hit_rate_is_at_least_36_of_40(repo_root):
 
     这条断言只设下限——标准化变好可以过，变差会红。
     """
-    cases = [c for c in dataset.load_cases(repo_root / "datasets" / "oncall_cases.jsonl") if not c.expected.must_abstain]
+    cases = [
+        c for c in dataset.load_cases(repo_root / "datasets" / "oncall_cases.jsonl") if not c.expected.must_abstain
+    ]
     hits = sum(1 for c in cases if keyword_hits(c.expected.keywords, c.expected.answer_terms[0]))
     assert hits >= 36, f"gold 自命中退化到 {hits}/{len(cases)}"
 

@@ -41,9 +41,7 @@ def _scorer_list(raw: str) -> list[str]:
     names = [x.strip() for x in raw.split(",") if x.strip()]
     unknown = [x for x in names if x not in _KNOWN_SCORERS]
     if unknown:
-        raise argparse.ArgumentTypeError(
-            f"未知 scorer：{', '.join(unknown)}；可选：{', '.join(_KNOWN_SCORERS)}"
-        )
+        raise argparse.ArgumentTypeError(f"未知 scorer：{', '.join(unknown)}；可选：{', '.join(_KNOWN_SCORERS)}")
     if not names:
         raise argparse.ArgumentTypeError("--scorers 不能为空")
     return names
@@ -85,7 +83,7 @@ def _build_scorers(args: argparse.Namespace, env: dict[str, str], cache):
 
     # 缺省（不传 --scorers）保持原有四件套；显式给了就只跑点名的那些
     wanted: list[str] | None = getattr(args, "scorers", None)
-    wants = (lambda name: wanted is None or name in wanted)
+    wants = lambda name: wanted is None or name in wanted
 
     scorers: list[Scorer] = []
     if wants("keyword_hit"):
@@ -249,8 +247,7 @@ def _cmd_diff(args: argparse.Namespace) -> int:
                 return EXIT_NOT_IMPLEMENTED
             candidate = others[-1]
             print(
-                f"warning: 未指定 --candidate，隐式选了 {candidate}（DB 里最新的另一个 run）；"
-                "CI 请显式指定",
+                f"warning: 未指定 --candidate，隐式选了 {candidate}（DB 里最新的另一个 run）；CI 请显式指定",
                 file=sys.stderr,
             )
         result = diff_runs(store, args.baseline, candidate)

@@ -92,7 +92,7 @@ def test_parse_sse_rejects_non_json_payload():
 
 def test_parse_sse_rejects_non_object_payload():
     with pytest.raises(SSEProtocolError):
-        list(parse_sse(['data: [1,2]\n', "\n"]))
+        list(parse_sse(["data: [1,2]\n", "\n"]))
 
 
 # -- 字段装配 ---------------------------------------------------

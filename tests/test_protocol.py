@@ -1,4 +1,4 @@
-﻿"""Scorer 协议：假 scorer 能在 5 条 fixture 上跑通，且协议可运行时检查。"""
+"""Scorer 协议：假 scorer 能在 5 条 fixture 上跑通，且协议可运行时检查。"""
 
 from __future__ import annotations
 
