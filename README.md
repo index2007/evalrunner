@@ -2,7 +2,9 @@
 
 轻量级 LLM 评测/回归工具：JSONL 用例 → 多 scorer 打分 → SQLite 落库 → 与基线 diff 出退化清单。
 
-**状态：D1–D7 主体完成（2026-11-25）。** 两个被测对象（oncall RAG + 工单分类非 RAG）共用同一套 Runner/Store/report/diff；四个 scorer；校准实验完成（AI 复核口径）；lint 与 regression 两个 workflow **已在 GitHub Actions 首跑验证**（run 45557669791 / 45557669938，均 success）。剩余：D7 演示与简历。规范阶段 3 已完成；B.8 已移入后续迭代，不计入 V1。
+**状态：V1 收尾完成（2026-11-25，D1–D7 全部完成）。** 两个被测对象（oncall RAG + 工单分类非 RAG）共用同一套 Runner/Store/report/diff；四个 scorer；校准实验完成（AI 复核口径）；lint 与 regression 两个 workflow 已在 GitHub Actions 首跑验证（run 45557669791 / 45557669938）；规范阶段 3 已完成；B.8 已移入后续迭代。
+
+> 5 分钟演示：`docs/演示脚本.md`（全程离线、无密钥）。复盘、局限与后续建议：`docs/复盘与后续建议.md`。
 
 首个被测对象（SUT）是 `oncall-copilot`（只读，通过 HTTP 或结果文件交互，不共享代码与 venv）。
 
@@ -20,8 +22,49 @@
 10. `docs/D6-计划.md` — **D6 本体清单**：第二被测对象（已完成）+ CI（未完成，含 10 条 checklist）
 11. `docs/D6-前置与工程欠账.md` — HTTP SSE 适配器、工程欠账 B.1–B.7 的执行记录；B.8 已移入后续迭代
 12. `docs/规范收口-分阶段清单.md` — 静态规范（ruff/mypy）收口的分阶段计划与证据
+13. `docs/D7-计划.md` — D7 的计划与执行记录（干净目录实测、演示与简历的交付口径）
+14. `docs/演示脚本.md` — **5 分钟演示**：空目录 → 报告 → diff → 制造退化退 3（无密钥）
+15. `docs/简历-三行.md` — 三条简历条目、每个数字的出处、面试追问的诚实答法
+16. `docs/复盘与后续建议.md` — 交付清单、决策代价、局限、教训、P0–P2 后续建议
 
 ## 快速开始
+
+### 从零跑通（只用仓库内数据，无密钥，约 40 s）
+
+在干净副本（无 venv、无 `.secrets`、无 `runs/`）里实测：`304 passed + 1 skipped`、跑完一次报告 + 两次 diff 共 0.71 s。
+完整讲解见 `docs/演示脚本.md`。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple pydantic>=2.6 pytest>=8
+$env:PYTHONPATH = "$PWD\src"
+
+# 1) 评测工单分类回放（非 RAG），落 SQLite + run.md/run.json
+.\.venv\Scripts\python.exe -m evalrunner run --dataset datasets\ticket\cases_ticket.jsonl `
+  --sut jsonl-replay --results datasets\ticket\sut_dump_v1.jsonl --scorers label_exact `
+  --git-sha demo --model deepseek-flash --temperature 0 --prompt-version 473935d98a7e `
+  --db runs\demo\eval.db --out runs\demo\a --run-id demo-a
+
+# 2) 再跑一遍并对比：无退化，退 0
+.\.venv\Scripts\python.exe -m evalrunner run --dataset datasets\ticket\cases_ticket.jsonl `
+  --sut jsonl-replay --results datasets\ticket\sut_dump_v1.jsonl --scorers label_exact `
+  --git-sha demo --model deepseek-flash --temperature 0 --prompt-version 473935d98a7e `
+  --db runs\demo\eval.db --out runs\demo\b --run-id demo-b
+.\.venv\Scripts\python.exe -m evalrunner diff --db runs\demo\eval.db `
+  --baseline demo-a --candidate demo-b --out runs\demo\diff --fail-on-regression
+
+# 3) 改坏一条决策，门禁必须退 3
+.\.venv\Scripts\python.exe scripts\make_broken_dump.py `
+  --src datasets\ticket\sut_dump_v1.jsonl --dst runs\demo\broken.jsonl --case t001 --category BILLING
+.\.venv\Scripts\python.exe -m evalrunner run --dataset datasets\ticket\cases_ticket.jsonl `
+  --sut jsonl-replay --results runs\demo\broken.jsonl --scorers label_exact `
+  --git-sha demo --model deepseek-flash --temperature 0 --prompt-version 473935d98a7e `
+  --db runs\demo\eval.db --out runs\demo\broken --run-id demo-broken
+.\.venv\Scripts\python.exe -m evalrunner diff --db runs\demo\eval.db `
+  --baseline demo-a --candidate demo-broken --out runs\demo\diff-red --fail-on-regression
+```
+
+### 完整演示（接 oncall，需要本机 oncall 仓库与 `.secrets`）
 
 ```powershell
 # 解释器：便携 3.12.16（本机全局只有 3.14，装不上 torch）
@@ -153,6 +196,8 @@ Cohen's κ 也算不出来（缺第二个人）。
    先固定缓存或用同一份热缓存跑两遍——B.3.2 的并发验收就是靠"同缓存换 worker 数 diff 为 0"。
 6. `totals.embedding_http_requests` 只数 embedding，**judge 的 HTTP 次数仍未记录**；慢在 judge 上时这个键帮不上。
 7. **标注与校对都是 AI 做的**：20 条完成的是 AI 复核（D5 §10.4），没有真人标注，一致率只能当 AI 对 AI 的吻合度。
+8. **文件级 sha 随 checkout 行尾变化**：同一 blob 在 Windows（core.autocrlf）可能是 CRLF、Linux 是 LF，
+   `file_sha256` 因此不可跨机比较；**跨机器比较一律用内容级 `dataset_hash`**（它本来就与行尾无关）。
 
 ## 目录
 
@@ -169,6 +214,7 @@ src/       evalrunner/
              sut.py sut_http.py provenance.py runner.py store.py diff.py report.py calibration.py
              clients/   embed.py（远程 embedding）judge.py（GLM）
              scorers/   keyword.py semantic.py judge.py abstain.py
+scripts/   make_broken_dump.py（演示/手工验证：把一条决策改坏，供 diff 门禁演练）
 tests/     305 条离线 + 3 live + fixtures/cases_mini.jsonl
 runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建）
 ```
@@ -195,7 +241,6 @@ runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建
 | SQLite 三表 | `src/evalrunner/store.py` | 单事务写入、`run_id` 重复拒绝、按 run 查 150 行逐条分数 |
 | baseline diff | `src/evalrunner/diff.py` | 五类变化（改善/退化/不适用/新增/消失）+ `dataset_mismatch` 警告；17 条测试 |
 | 双格式报告 | `src/evalrunner/report.py` | run/diff 各出 Markdown + JSON；13 条测试；缺键渲染 `—` 不炸 |
-| `diff` 子命令 | `src/evalrunner/cli.py` | `--fail-on-regression` 退 3 且强制显式 `--candidate`；隐式候选打警示并写进报告；`run` 同时落 `eval.db` + `run.md` + `run.json` |
 | `diff` 子命令 | `src/evalrunner/cli.py` | `--fail-on-regression` 退 3 且强制显式 `--candidate`；隐式候选打警示并写进报告；`run` 同时落 `eval.db` + `run.md` + `run.json` |
 | 静态门禁 | `pyproject.toml` + `.github/workflows/lint.yml` | `ruff format --check` / `ruff check` / `mypy` / `pytest` 四道门；ruff 从 53 条清到 0，ruff/mypy 配置入库 |
 | 回归门禁 | `.github/workflows/regression.yml` + `datasets/ticket/` | 回放两遍必须 0 退化；故意改坏一条决策必须退 3（断言退出码，不让主分支常态变红） |
