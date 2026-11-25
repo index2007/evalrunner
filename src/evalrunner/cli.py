@@ -201,6 +201,11 @@ def _diff_outputs(out: Path) -> tuple[Path, Path]:
 
 
 def _cmd_diff(args: argparse.Namespace) -> int:
+    implicit = args.candidate is None
+    if implicit and args.fail_on_regression:
+        # CI 门禁比错基线比不报错更糟：宁可直接拒绝，也不猜"最新那个 run"
+        print("error: --fail-on-regression 必须显式传 --candidate（隐式选择容易比错基线）", file=sys.stderr)
+        return EXIT_NOT_IMPLEMENTED
     with Store(args.db) as store:
         candidate = args.candidate
         if candidate is None:
@@ -209,14 +214,21 @@ def _cmd_diff(args: argparse.Namespace) -> int:
                 print("DB 里没有可对比的候选 run，请用 --candidate 指定", file=sys.stderr)
                 return EXIT_NOT_IMPLEMENTED
             candidate = others[-1]
+            print(
+                f"warning: 未指定 --candidate，隐式选了 {candidate}（DB 里最新的另一个 run）；"
+                "CI 请显式指定",
+                file=sys.stderr,
+            )
         result = diff_runs(store, args.baseline, candidate)
 
     md_path, json_path = _diff_outputs(Path(args.out))
-    md_path.write_text(render_diff_markdown(result), encoding="utf-8")
+    note = "候选 run 为隐式选择（未传 `--candidate`）；CI 请显式指定，避免比错基线。" if implicit else ""
+    md_path.write_text(render_diff_markdown(result, candidate_note=note), encoding="utf-8")
     json_path.write_text(render_diff_json(result), encoding="utf-8")
 
     summary = result["summary"]
-    print(f"baseline: {args.baseline}  ->  candidate: {candidate}")
+    marker = "  [隐式]" if implicit else ""
+    print(f"baseline: {args.baseline}  ->  candidate: {candidate}{marker}")
     print(
         f"improved={summary['improved']}  regressed={summary['regressed']}  "
         f"unscored={summary['unscored']}  added={summary['added']}  "
@@ -380,7 +392,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_diff = sub.add_parser("diff", help="与基线比较出退化清单（D4）")
     p_diff.add_argument("--baseline", required=True, help="基线 run_id")
-    p_diff.add_argument("--candidate", help="候选 run_id；缺省取 DB 里最新的另一个 run")
+    p_diff.add_argument(
+        "--candidate",
+        help="候选 run_id；缺省取 DB 里最新的另一个 run 并打印警示（--fail-on-regression 时必须显式给）",
+    )
     p_diff.add_argument("--db", type=Path, default=Path("runs/eval.db"))
     p_diff.add_argument("--out", type=Path, default=Path("diff.md"), help="Markdown 输出；json 同名 .json")
     p_diff.add_argument(

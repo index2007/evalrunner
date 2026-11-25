@@ -2,7 +2,7 @@
 
 轻量级 LLM 评测/回归工具：JSONL 用例 → 多 scorer 打分 → SQLite 落库 → 与基线 diff 出退化清单。
 
-**状态：D1–D5 完成（契约、四个 scorer、Runner/SQLite、diff/报告、校准实验）+ D6 的 HTTP 适配器与工程欠账 B.1–B.3（277 条离线测试 + 3 条真实 API 冒烟全绿）。下一步：B.4、第二被测对象（需求已交付独立工作区）、D7 文档与演示。**
+**状态：D1–D5 完成（契约、四个 scorer、Runner/SQLite、diff/报告、校准实验）+ D6 的 HTTP 适配器与工程欠账 B.1–B.4（280 条离线测试 + 3 条真实 API 冒烟全绿）。下一步：第二被测对象（需求已交付独立工作区）、D7 文档与演示。**
 
 首个被测对象（SUT）是 `oncall-copilot`（只读，通过 HTTP 或结果文件交互，不共享代码与 venv）。
 
@@ -55,7 +55,8 @@
   --dump runs/http_dump.jsonl --dump-variant http ...
 
 # 与基线对比：五类变化（改善 / 退化 / 变为不适用 / 新增 / 消失），出 diff.md + diff.json
-# --fail-on-regression 时有退化退出码 3（CI 用）
+# 不给 --candidate 时会隐式取最新 run，并打警示 + 在报告里标 [隐式]
+# --fail-on-regression 时有退化退出码 3（CI 用），此时必须显式给 --candidate
 .\.venv\Scripts\python.exe -m evalrunner diff `
   --baseline <run_id> --candidate <run_id> `
   --out runs/diff.md --fail-on-regression
@@ -126,7 +127,7 @@ src/       evalrunner/
              sut.py sut_http.py provenance.py runner.py store.py diff.py report.py calibration.py
              clients/   embed.py（远程 embedding）judge.py（GLM）
              scorers/   keyword.py semantic.py judge.py abstain.py
-tests/     277 条离线 + 3 live + fixtures/cases_mini.jsonl
+tests/     280 条离线 + 3 live + fixtures/cases_mini.jsonl
 runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建）
 ```
 
@@ -151,7 +152,7 @@ runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建
 | SQLite 三表 | `src/evalrunner/store.py` | 单事务写入、`run_id` 重复拒绝、按 run 查 150 行逐条分数 |
 | baseline diff | `src/evalrunner/diff.py` | 五类变化（改善/退化/不适用/新增/消失）+ `dataset_mismatch` 警告；17 条测试 |
 | 双格式报告 | `src/evalrunner/report.py` | run/diff 各出 Markdown + JSON；13 条测试；缺键渲染 `—` 不炸 |
-| `diff` 子命令 | `src/evalrunner/cli.py` | `--fail-on-regression` 退 3；`run` 同时落 `eval.db` + `run.md` + `run.json` |
+| `diff` 子命令 | `src/evalrunner/cli.py` | `--fail-on-regression` 退 3 且强制显式 `--candidate`；隐式候选打警示并写进报告；`run` 同时落 `eval.db` + `run.md` + `run.json` |
 
 当前数据集 hash：`c4ac9c5217e90be042b47ccc12c504de0701a1b326134cd86bd5abbeb2c171f2`（测试里锁住）。
 

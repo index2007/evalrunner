@@ -130,4 +130,64 @@ def test_diff_out_directory_writes_both_files(tmp_dir):
     out_dir = tmp_dir / "reports"
     assert main(["diff", "--baseline", "b", "--candidate", "c", "--db", str(db), "--out", str(out_dir)]) == 0
     assert (out_dir / "diff.md").exists()
-    assert (out_dir / "diff.json").exists()
+    assert (out_dir / "diff.json").exists()
+
+
+def _seed_diff_runs(db, ids: list[str]) -> None:
+    """建几条只有 keyword 分数的最小 run；created_at 递增，最后一条就是"最新"。"""
+    from datetime import datetime, timedelta, timezone
+
+    from evalrunner.models import RunRecord, Score
+    from evalrunner.runner import RunOutcome
+
+    base = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+    with Store(db) as store:
+        for index, run_id in enumerate(ids):
+            record = RunRecord(
+                run_id=run_id,
+                created_at=base + timedelta(minutes=index),
+                sut="fake",
+                git_sha="sha",
+                dataset_hash="h",
+                model="m",
+                judge_model="j",
+                temperature=0.0,
+                prompt_version="p",
+                n_cases=1,
+            )
+            score = Score(case_id="c1", scorer="kw", version="v1", value=0.2 * index, passed=index > 0)
+            store.save_run(RunOutcome(record=record, outputs=[], scores=[score]))
+
+
+def test_diff_implicit_candidate_warns_and_reports_it(tmp_dir, capsys):
+    db = tmp_dir / "eval.db"
+    _seed_diff_runs(db, ["base", "older", "latest"])
+    out_dir = tmp_dir / "reports"
+
+    assert main(["diff", "--baseline", "base", "--db", str(db), "--out", str(out_dir)]) == 0
+    captured = capsys.readouterr()
+    assert "隐式选了 latest" in captured.err
+    assert "[隐式]" in captured.out
+    assert "隐式选择" in (out_dir / "diff.md").read_text(encoding="utf-8")
+
+
+def test_diff_fail_on_regression_requires_explicit_candidate(tmp_dir, capsys):
+    db = tmp_dir / "eval.db"
+    _seed_diff_runs(db, ["base", "latest"])
+
+    code = main(["diff", "--baseline", "base", "--db", str(db), "--fail-on-regression"])
+    assert code == 2
+    assert "显式" in capsys.readouterr().err
+
+
+def test_diff_explicit_candidate_has_no_warning(tmp_dir, capsys):
+    db = tmp_dir / "eval.db"
+    _seed_diff_runs(db, ["base", "latest"])
+    out_dir = tmp_dir / "reports"
+
+    assert main(
+        ["diff", "--baseline", "base", "--candidate", "latest", "--db", str(db), "--out", str(out_dir)]
+    ) == 0
+    captured = capsys.readouterr()
+    assert "隐式" not in captured.err
+    assert "[隐式]" not in captured.out

@@ -170,10 +170,11 @@ def render_run_json(record: dict, scores: list[dict]) -> str:
     )
 
 
-def render_diff_markdown(diff: Mapping[str, Any]) -> str:
+def render_diff_markdown(diff: Mapping[str, Any], *, candidate_note: str = "") -> str:
     """渲染 baseline → candidate 的退化清单。
 
     ``now_scored`` 单列一节：baseline 为 None 的判定不是改善，混进「改善」会虚报。
+    ``candidate_note`` 用来标"候选是隐式选的"——报告离开终端后仍要看得出这一点。
     """
     baseline = diff.get("baseline") or {}
     candidate = diff.get("candidate") or {}
@@ -182,6 +183,8 @@ def render_diff_markdown(diff: Mapping[str, Any]) -> str:
     mismatch = diff.get("dataset_mismatch")
 
     lines = [f"# 退化对比：{cell(baseline.get('run_id'))} → {cell(candidate.get('run_id'))}"]
+    if candidate_note:
+        lines += ["", f"> {candidate_note}"]
     if mismatch:
         lines += [
             "",
