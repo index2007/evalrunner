@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 
 import pytest
@@ -84,11 +85,15 @@ def test_hash_is_order_independent(converted):
 
 
 def test_full_dataset_hash_is_stable(converted, repo_root):
-    """锁住 hash：改了字段定义或转换逻辑，这条会先红。"""
+    """锁住 hash：改了字段定义或转换逻辑，这条会先红。
+
+    文件级 sha 按把 CRLF 折成 LF 后的字节算：同一个 git blob 在不同 checkout 上
+    可能是 CRLF 或 LF（core.autocrlf 决定），裸字节 sha 因此不可跨机器比较。
+    内容级 ``dataset_hash`` 才是契约值，它本来就与行尾无关。
+    """
     assert dataset.dataset_hash(converted) == "c4ac9c5217e90be042b47ccc12c504de0701a1b326134cd86bd5abbeb2c171f2"
-    assert dataset.file_sha256(repo_root / "datasets" / "oncall_cases_raw.jsonl") == (
-        "d9018125905c9af350ed2638c2a89b484b79756ae19b5c465bb2966bb34acec4"
-    )
+    raw = (repo_root / "datasets" / "oncall_cases_raw.jsonl").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(raw).hexdigest() == "d9018125905c9af350ed2638c2a89b484b79756ae19b5c465bb2966bb34acec4"
 
 
 def test_load_cases_rejects_duplicate_id(tmp_dir):
