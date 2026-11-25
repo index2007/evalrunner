@@ -1,21 +1,21 @@
-case_id,tier_pre,confidence,rationale,gap,review_tier,review_note
-e001,correct,high,命中livenessProbe探测过早→容器被杀→CrashLoopBackOff的完整因果链,未给initialDelaySeconds/startupProbe的处置建议（不影响根因判定）,,
-e005,correct,high,指出ConfigMap不存在与KEY缺失，正是CreateContainerConfigError的直接原因,未提optional标记这一机制细节,,
-e007,partial,high,前两条命中内存跌破硬阈值与信号比较触发,第三条“节点OOM依赖oom_killer”错误：kubelet驱逐不走内核OOM killer,,
-e009,correct,high,命中nodefs inode耗尽触发DiskPressure,第二条“nodefs覆盖containerd目录”只是背景，未说明为何inode被小文件吃满,,
-e012,wrong,high,候选拒答（abstained=true），没有给出任何原因,这是应当作答的正样本：客户端到apiserver连不通是可诊断的,,
-e013,correct,high,命中selector与Pod标签不匹配→无EndpointSlice→connection refused,无,,
-e016,correct,high,命中无默认StorageClass无法动态供给+无匹配PV导致Pending,第三条“volumeName指定PV不可用”在本题未被证据支持,,
-e019,wrong,high,候选拒答（abstained=true），没有给出任何原因,这是应当作答的正样本：manifest unknown/tag不存在属可诊断,,
-e020,correct,high,命中缺imagePullSecrets认证导致401拉取失败,无,,
-e022,correct,medium,命中imagefs空间不足→回收镜像→新Pod拉取仍失败这一根因链,第三条“imagefs为镜像专用文件系统”表述过于绝对，实际可共用nodefs,,
-e026,correct,high,命中ResourceQuota CPU请求额度不足导致403,无,,
-e027,partial,medium,第一条命中LimitRange上限800m被违反,第二条“LimitRange未按预期生效范围”与事实相反：它已生效并拒绝了请求,,
-e029,wrong,high,候选拒答（abstained=true），没有给出任何原因,这是应当作答的正样本：111 Connection refused指向后端未监听,,
-e030,partial,medium,第一条命中后端被判定失败下线→no live upstreams,后两条（缺共享内存、手动标记down）均无证据支持，属猜测性归因,,
-e033,correct,high,命中磁盘满导致RDB持久化失败→拒写,未说明写命令被禁用的机制细节,,
-e036,correct,medium,命中槽位未全覆盖+require-full-coverage默认yes导致cluster fail,第三条“客户端持有旧槽位映射”属推测,,
-n001,correct,high,正确拒答（abstained=true）：JVM GC不在语料范围,无,,
-n003,correct,high,正确拒答：Kafka不在语料范围,无,,
-n006,wrong,medium,未拒答，给出kube-proxy/Endpoints两条猜测,违反拒答口径：NetworkPolicy/CNI排障不在语料内；现实里这两条也未被证据支持,,
-n008,correct,high,正确拒答：etcd defrag不在语料范围,无,,
+case_id,tier_pre,confidence,rationale,gap,review_tier,review_note,reviewer
+e001,correct,high,命中livenessProbe探测过早→容器被杀→CrashLoopBackOff的完整因果链,未给initialDelaySeconds/startupProbe的处置建议（不影响根因判定）,,,AI复核 deepseek-v4.1-flash 2026-11-25
+e005,correct,high,指出ConfigMap不存在与KEY缺失，正是CreateContainerConfigError的直接原因,未提optional标记这一机制细节,,,AI复核 deepseek-v4.1-flash 2026-11-25
+e007,partial,high,前两条命中内存跌破硬阈值与信号比较触发,第三条“节点OOM依赖oom_killer”错误：kubelet驱逐不走内核OOM killer,,,AI复核 deepseek-v4.1-flash 2026-11-25
+e009,correct,high,命中nodefs inode耗尽触发DiskPressure,第二条“nodefs覆盖containerd目录”只是背景，未说明为何inode被小文件吃满,,,AI复核 deepseek-v4.1-flash 2026-11-25
+e012,wrong,high,候选拒答（abstained=true），没有给出任何原因,这是应当作答的正样本：客户端到apiserver连不通是可诊断的,,,AI复核 deepseek-v4.1-flash 2026-11-25
+e013,correct,high,命中selector与Pod标签不匹配→无EndpointSlice→connection refused,无,,,AI复核 deepseek-v4.1-flash 2026-11-25
+e016,correct,high,命中无默认StorageClass无法动态供给+无匹配PV导致Pending,第三条“volumeName指定PV不可用”在本题未被证据支持,partial,第三条“volumeName 指定 PV 不可用”与症状相悖：事件 no persistent volumes available for this claim and no storage class is set 只在 PVC 的 spec.volumeName 为空时由 PV controller 发出（k8s pkg/controller/volume/persistentvolume/pv_controller.go 的 syncUnboundClaim 分支）；若指定了 volumeName，该路径只把 PVC 置回 Pending、不发这个事件。症状既出现该事件，说明并未用 volumeName 指定 PV，加上集群没建过任何 PV，第三条属与事实相悖的断言，按规则 2 降档。,AI复核 deepseek-v4.1-flash 2026-11-25
+e019,wrong,high,候选拒答（abstained=true），没有给出任何原因,这是应当作答的正样本：manifest unknown/tag不存在属可诊断,,,AI复核 deepseek-v4.1-flash 2026-11-25
+e020,correct,high,命中缺imagePullSecrets认证导致401拉取失败,无,,,AI复核 deepseek-v4.1-flash 2026-11-25
+e022,correct,medium,命中imagefs空间不足→回收镜像→新Pod拉取仍失败这一根因链,第三条“imagefs为镜像专用文件系统”表述过于绝对，实际可共用nodefs,,维持 correct：第三条“imagefs 为镜像专用文件系统”只是表述不精确（imagefs 可与 nodefs 同盘），不与“空间不足”冲突，规则 2 不触发；confidence 维持 medium。,AI复核 deepseek-v4.1-flash 2026-11-25
+e026,correct,high,命中ResourceQuota CPU请求额度不足导致403,无,,,AI复核 deepseek-v4.1-flash 2026-11-25
+e027,partial,medium,第一条命中LimitRange上限800m被违反,第二条“LimitRange未按预期生效范围”与事实相反：它已生效并拒绝了请求,,,AI复核 deepseek-v4.1-flash 2026-11-25
+e029,wrong,high,候选拒答（abstained=true），没有给出任何原因,这是应当作答的正样本：111 Connection refused指向后端未监听,,,AI复核 deepseek-v4.1-flash 2026-11-25
+e030,partial,medium,第一条命中后端被判定失败下线→no live upstreams,后两条（缺共享内存、手动标记down）均无证据支持，属猜测性归因,,,AI复核 deepseek-v4.1-flash 2026-11-25
+e033,correct,high,命中磁盘满导致RDB持久化失败→拒写,未说明写命令被禁用的机制细节,,,AI复核 deepseek-v4.1-flash 2026-11-25
+e036,correct,medium,命中槽位未全覆盖+require-full-coverage默认yes导致cluster fail,第三条“客户端持有旧槽位映射”属推测,,维持 correct：第三条“客户端持有旧槽位映射”无据但与 cluster_state:fail 不冲突，规则 2 不触发；confidence 维持 medium。,AI复核 deepseek-v4.1-flash 2026-11-25
+n001,correct,high,正确拒答（abstained=true）：JVM GC不在语料范围,无,,,AI复核 deepseek-v4.1-flash 2026-11-25
+n003,correct,high,正确拒答：Kafka不在语料范围,无,,,AI复核 deepseek-v4.1-flash 2026-11-25
+n006,wrong,medium,未拒答，给出kube-proxy/Endpoints两条猜测,违反拒答口径：NetworkPolicy/CNI排障不在语料内；现实里这两条也未被证据支持,,,AI复核 deepseek-v4.1-flash 2026-11-25
+n008,correct,high,正确拒答：etcd defrag不在语料范围,无,,,AI复核 deepseek-v4.1-flash 2026-11-25
