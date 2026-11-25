@@ -2,7 +2,7 @@
 
 轻量级 LLM 评测/回归工具：JSONL 用例 → 多 scorer 打分 → SQLite 落库 → 与基线 diff 出退化清单。
 
-**状态：D1–D7 主体完成（2026-11-25）。** 两个被测对象（oncall RAG + 工单分类非 RAG）共用同一套 Runner/Store/report/diff；四个 scorer；校准实验完成（AI 复核口径）；lint 门禁与回归门禁两个 workflow 已落地，本地四条命令与两条路径均验证（305 条离线测试 + 3 条 live）。剩余：Actions 首跑验证、D7 演示/简历、B.8 待触发、规范阶段 3。
+**状态：D1–D7 主体完成（2026-11-25）。** 两个被测对象（oncall RAG + 工单分类非 RAG）共用同一套 Runner/Store/report/diff；四个 scorer；校准实验完成（AI 复核口径）；lint 与 regression 两个 workflow **已在 GitHub Actions 首跑验证**（run 45557669791 / 45557669938，均 success）。剩余：D7 演示与简历、B.8 待触发、规范阶段 3（可选）。
 
 首个被测对象（SUT）是 `oncall-copilot`（只读，通过 HTTP 或结果文件交互，不共享代码与 venv）。
 
