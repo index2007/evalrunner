@@ -1,4 +1,4 @@
-﻿"""report 渲染的离线测试：固定 dict，不碰 Store、不联网、不写文件。"""
+"""report 渲染的离线测试：固定 dict，不碰 Store、不联网、不写文件。"""
 
 from __future__ import annotations
 

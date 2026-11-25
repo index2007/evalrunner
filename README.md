@@ -104,7 +104,12 @@ judge 缓存 key = `sha256(model | prompt_version | scorer_version | gold | cand
 主要抖法是 `correct ↔ partial`（e007/e009/e030/e033/e036）。空答案那 6 条是输入构造的产物
 （gold 写着"应拒答"，候选是空串），不纯是模型方差。
 
-**3. 与预标的一致率 15/20，但预标未经人工校对，不能当人工结论**
+**3. judge 与复核后标注的一致率 14/20（0.70），两侧都是 AI**
+
+2026-11-25 完成 AI 复核（用户决定以它作为最终校对，不再另做人工校对）：20 条里 1 条改档
+（e016 `correct → partial`，理由见 [D5 §10.1](<docs/D5-标注说明.md>)），一致率从 15/20 降到 **14/20**；
+不一致是 e007、e016、e027、n001、n003、n008。**标注与 judge 都是 AI**，所以这不是"judge 的人工准确率"，
+Cohen's κ 也算不出来（缺第二个人）。
 
 已知局限（≥3 条，完整 9 条见 D5 文档 §9）：
 
@@ -115,6 +120,7 @@ judge 缓存 key = `sha256(model | prompt_version | scorer_version | gold | cand
 5. **两次独立冷跑之间不可比**：judge 每次真调会翻档（D5 实测 20 条翻 8 条）。要判断"改动有没有让结果变差"，
    先固定缓存或用同一份热缓存跑两遍——B.3.2 的并发验收就是靠"同缓存换 worker 数 diff 为 0"。
 6. `totals.embedding_http_requests` 只数 embedding，**judge 的 HTTP 次数仍未记录**；慢在 judge 上时这个键帮不上。
+7. **标注与校对都是 AI 做的**：20 条完成的是 AI 复核（D5 §10.4），没有真人标注，一致率只能当 AI 对 AI 的吻合度。
 
 ## 目录
 

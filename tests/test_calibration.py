@@ -345,4 +345,4 @@ def test_cli_calibrate_labels_review_tier_wins(tmp_dir, capsys):
     assert "stable=2/2" in capsys.readouterr().out
     md = out.read_text(encoding="utf-8")
     # c1 的 review_tier=correct 覆盖 tier_pre=partial，因此与 judge 众数一致
-    assert "与人工标注一致：n=2，agree=2，rate=1.000" in md
+    assert "与标注一致（复核后）：n=2，agree=2，rate=1.000" in md

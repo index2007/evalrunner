@@ -1,4 +1,4 @@
-﻿"""Runner：并发、重试、计时、聚合。全部用假 SUT / 假 scorer，不联网。"""
+"""Runner：并发、重试、计时、聚合。全部用假 SUT / 假 scorer，不联网。"""
 
 from __future__ import annotations
 

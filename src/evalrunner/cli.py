@@ -257,7 +257,7 @@ def _parse_thresholds(raw: str | None) -> list[float]:
 
 
 def _load_labels(path: Path) -> dict[str, str]:
-    """人工标注：review_tier 非空则覆盖 tier_pre，与 docs/D5-标注说明.md §7 的校对流程一致。"""
+    """标注校对：review_tier 非空则覆盖 tier_pre（空=维持预标），与 docs/D5-标注说明.md §7 的流程一致。"""
     labels: dict[str, str] = {}
     with path.open(encoding="utf-8", newline="") as handle:
         for row in csv.DictReader(handle):

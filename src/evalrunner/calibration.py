@@ -87,7 +87,7 @@ def threshold_sweep(
 
 
 def judge_stability(data: dict, labels: dict[str, str] | None = None) -> dict:
-    """统计同一输入重复判定的档位方差，并可选地算 judge 与人工标注的一致率。
+    """统计同一输入重复判定的档位方差，并可选地算 judge 与标注的一致率。
 
     stable 的口径：该 case 全部判定都是同一档，且没有 error。没有判定（verdicts 为空）
     不算 stable——没有重复就谈不上稳定，把它算成稳定会虚高翻转率为 0。
@@ -212,7 +212,7 @@ def render_calibration_markdown(
         agreement = stability.get("agreement")
         if agreement:
             lines.append(
-                f"- 与人工标注一致：n={fmt_num(agreement.get('n'))}，agree={fmt_num(agreement.get('agree'))}，"
+                f"- 与标注一致（复核后）：n={fmt_num(agreement.get('n'))}，agree={fmt_num(agreement.get('agree'))}，"
                 f"rate={fmt_num(agreement.get('rate'))}"
             )
             if agreement.get("disagree"):
