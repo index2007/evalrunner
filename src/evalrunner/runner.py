@@ -38,6 +38,7 @@ class Runner:
     def run(self, cases: list[EvalCase], provenance: Provenance) -> RunOutcome:
         cases = list(cases)
         started = time.perf_counter()
+        embed_requests_before = self._embedding_requests()
         sut_started = time.perf_counter()
         outputs = self._execute(cases)
         sut_elapsed = time.perf_counter() - sut_started
@@ -61,7 +62,14 @@ class Runner:
             provenance_sources=dict(provenance.sources),
             n_cases=len(cases),
             n_errors=sum(1 for o in outputs if o.error),
-            totals=self._totals(outputs, scores, elapsed, sut_elapsed, score_elapsed),
+            totals=self._totals(
+                outputs,
+                scores,
+                elapsed,
+                sut_elapsed,
+                score_elapsed,
+                self._embedding_requests() - embed_requests_before,
+            ),
             cost_cny=round(sum(o.cost_cny or 0.0 for o in outputs), 6),
         )
         return RunOutcome(record=record, outputs=outputs, scores=scores)
@@ -137,6 +145,19 @@ class Runner:
         return scores
 
     # -- 聚合 ---------------------------------------------------
+    def _embedding_requests(self) -> int:
+        """所有 embedding client 的累计请求数（含重试，每次 HTTP 各算一次）。
+
+        鸭子类型：只认同时带 ``embedder`` 和 int ``requests`` 的 scorer。
+        没有 embedding scorer（``--no-embedding``）时得到 0，那是真实的 0 次请求，不是"没统计"。
+        """
+        total = 0
+        for scorer in self.scorers:
+            requests = getattr(getattr(scorer, "embedder", None), "requests", None)
+            if isinstance(requests, int):
+                total += requests
+        return total
+
     def _totals(
         self,
         outputs: list[CaseOutput],
@@ -144,6 +165,7 @@ class Runner:
         elapsed: float,
         sut_elapsed: float,
         score_elapsed: float,
+        embedding_requests: int,
     ) -> dict[str, float]:
         totals: dict[str, float] = {}
         for scorer in self.scorers:
@@ -166,4 +188,6 @@ class Runner:
         # 分段计时：并发改造要看得出时间花在 SUT 还是打分上
         totals["elapsed_sut_s"] = round(sut_elapsed, 3)
         totals["elapsed_score_s"] = round(score_elapsed, 3)
+        # 整轮 embedding 实际发了多少次 HTTP：报告里能看出批量预取有没有生效
+        totals["embedding_http_requests"] = float(embedding_requests)
         return totals

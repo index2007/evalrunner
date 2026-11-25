@@ -138,19 +138,23 @@ def render_run_markdown(record: dict) -> str:
     if n_errors is None:
         n_errors = totals.get("n_errors")
 
+    summary = [
+        f"成本 {_fmt_decimal(cost, 4)} 元",
+        f"耗时 {_fmt_decimal(elapsed, 1)} s",
+        f"用例 {_fmt_int(record.get('n_cases'))}",
+        f"错误 {_fmt_int(n_errors)}",
+        f"拒答 {_fmt_int(totals.get('abstained'))}",
+    ]
+    # 老 run 没有这个键：不渲染，避免把"没统计"显示成 0
+    embed_requests = totals.get("embedding_http_requests")
+    if embed_requests is not None:
+        summary.append(f"embedding 请求 {_fmt_int(embed_requests)}")
+
     lines += [
         "",
         "## 成本与耗时",
         "",
-        " · ".join(
-            [
-                f"成本 {_fmt_decimal(cost, 4)} 元",
-                f"耗时 {_fmt_decimal(elapsed, 1)} s",
-                f"用例 {_fmt_int(record.get('n_cases'))}",
-                f"错误 {_fmt_int(n_errors)}",
-                f"拒答 {_fmt_int(totals.get('abstained'))}",
-            ]
-        ),
+        " · ".join(summary),
         "",
         "## 口径",
         "",

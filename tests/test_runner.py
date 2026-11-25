@@ -1,4 +1,4 @@
-"""Runner：并发、重试、计时、聚合。全部用假 SUT / 假 scorer，不联网。"""
+﻿"""Runner：并发、重试、计时、聚合。全部用假 SUT / 假 scorer，不联网。"""
 
 from __future__ import annotations
 
@@ -338,3 +338,48 @@ def test_totals_record_phase_timings():
     assert totals["elapsed_sut_s"] > 0
     assert totals["elapsed_score_s"] >= 0
     assert totals["elapsed_sut_s"] + totals["elapsed_score_s"] <= totals["elapsed_s"] + 0.01
+
+
+class FakeEmbedder:
+    """最小 duck-typed embedder：只有 requests 计数器，够 Runner 快照用。"""
+
+    def __init__(self, requests: int = 0) -> None:
+        self.requests = requests
+
+
+class EmbeddingScorer(CountingScorer):
+    name = "semantic_sim"
+    version = "v2"
+    requires_embedding = True
+
+    def __init__(self, *, start_requests: int = 0, per_score: int = 1) -> None:
+        self.embedder = FakeEmbedder(start_requests)
+        self.per_score = per_score
+
+    def score(self, c, output):
+        self.embedder.requests += self.per_score
+        return Score(case_id=c.case_id, scorer=self.name, version=self.version, value=0.8, passed=True)
+
+
+def test_totals_count_embedding_http_requests_as_delta():
+    # client 的计数是本进程累计值，totals 只能记这一轮的增量
+    scorer = EmbeddingScorer(start_requests=7, per_score=2)
+    outcome = Runner(FakeSUT(), [scorer], max_workers=4).run([case(f"c{i}") for i in range(4)], PROV)
+    assert outcome.record.totals["embedding_http_requests"] == 8.0
+
+
+def test_totals_embedding_requests_zero_without_embedding_scorer():
+    outcome = Runner(FakeSUT(), [CountingScorer()]).run([case("c1")], PROV)
+    assert outcome.record.totals["embedding_http_requests"] == 0.0
+
+
+def test_totals_embedding_requests_ignores_non_int_counter():
+    # 鸭子类型要保守：requests 不是 int 就跳过，别把 None/属性对象加进去
+    class WeirdEmbedder:
+        requests = "lots"
+
+    class WeirdScorer(CountingScorer):
+        embedder = WeirdEmbedder()
+
+    outcome = Runner(FakeSUT(), [WeirdScorer()]).run([case("c1")], PROV)
+    assert outcome.record.totals["embedding_http_requests"] == 0.0

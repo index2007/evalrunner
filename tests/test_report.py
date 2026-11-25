@@ -1,4 +1,4 @@
-"""report 渲染的离线测试：固定 dict，不碰 Store、不联网、不写文件。"""
+﻿"""report 渲染的离线测试：固定 dict，不碰 Store、不联网、不写文件。"""
 
 from __future__ import annotations
 
@@ -282,3 +282,14 @@ def test_run_markdown_cost_falls_back_to_totals():
 
     assert "成本 1.2346 元" in markdown
     assert "错误 1" in markdown
+
+
+def test_run_markdown_shows_embedding_requests_when_recorded():
+    md = render_run_markdown(_record(totals={**_record()["totals"], "embedding_http_requests": 5}))
+    assert "embedding 请求 5" in md
+
+
+def test_run_markdown_old_record_without_embedding_requests_keeps_line_clean():
+    # 老 run 没有这个键：整句不出现，而不是显示成 0 或 "—"
+    md = render_run_markdown(_record())
+    assert "embedding 请求" not in md
