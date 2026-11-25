@@ -308,3 +308,21 @@ def test_jsonl_replay_without_results_exits_two(ticket_workspace, capsys):
     del args[idx : idx + 2]
     assert main(args) == 2
     assert "--results" in capsys.readouterr().err
+
+
+def test_run_without_default_env_file_is_ok(ticket_workspace, monkeypatch, capsys):
+    # CI / 新克隆里没有 .secrets/：只跑不联网的 scorer 时不该因为缺 env 文件失败
+    monkeypatch.chdir(ticket_workspace)
+    args = ticket_args(ticket_workspace)
+    args = [a for a in args if a not in {"--env-file", str(ticket_workspace / "empty.env")}]
+    args += ["--run-id", "no-env"]
+    assert main(args) == 0
+    assert "label_exact" in capsys.readouterr().out
+
+
+def test_run_with_explicit_missing_env_file_exits_two(ticket_workspace, capsys):
+    args = ticket_args(ticket_workspace)
+    idx = args.index("--env-file")
+    args[idx + 1] = str(ticket_workspace / "nope.env")
+    assert main(args) == 2
+    assert "env 文件不存在" in capsys.readouterr().err

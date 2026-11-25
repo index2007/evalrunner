@@ -32,6 +32,7 @@ from evalrunner.sut_jsonl import JsonlReplaySUT
 
 EXIT_NOT_IMPLEMENTED = 2
 EXIT_REGRESSION = 3
+DEFAULT_ENV_FILE = Path(".secrets/evalrunner.env")
 
 # --scorers 可选值；label_exact 只在显式要求时加入（oncall 的 dump 没有 decision，默认加会让报告多出全是 None 的行）
 _KNOWN_SCORERS = ("keyword_hit", "semantic_sim", "llm_judge", "label_exact")
@@ -165,7 +166,16 @@ def _cmd_run(args: argparse.Namespace) -> int:
     if sut is None:
         return EXIT_NOT_IMPLEMENTED
 
-    env = envmod.load_env(*([args.env_file] + ([args.oncall_env_file] if args.oncall_env_file else [])))
+    env_files: list[Path] = []
+    if args.env_file.exists():
+        env_files.append(args.env_file)
+    elif args.env_file != DEFAULT_ENV_FILE:
+        # 显式指了不存在的文件要报错；缺省的 .secrets/ 不存在是正常情况（CI / 新克隆）
+        print(f"env 文件不存在：{args.env_file}", file=sys.stderr)
+        return EXIT_NOT_IMPLEMENTED
+    if args.oncall_env_file:
+        env_files.append(args.oncall_env_file)
+    env = envmod.load_env(*env_files)
     judge_model = args.judge_model or env.get("JUDGE_MODEL", "glm-5.3-flash")
     provenance = assemble(
         cases=cases,
@@ -404,7 +414,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--out", type=Path, default=Path("runs"), help="输出目录（默认 runs/，DB 放这里）")
     p_run.add_argument("--db", type=Path, help="显式指定 SQLite 路径，默认 <out>/eval.db")
     p_run.add_argument("--cache", type=Path, default=Path(".cache/scorers.jsonl"), help="scorer 缓存 JSONL")
-    p_run.add_argument("--env-file", type=Path, default=Path(".secrets/evalrunner.env"))
+    p_run.add_argument("--env-file", type=Path, default=DEFAULT_ENV_FILE)
     p_run.add_argument("--oncall-env-file", help="可选：再叠加 oncall 的 env（仅补缺键）")
     p_run.add_argument("--threshold", type=float, default=0.70, help="语义 scorer 判定阈值")
     p_run.add_argument("--max-workers", type=int, default=4, help="SUT 与打分的并发上限；1 为串行")
