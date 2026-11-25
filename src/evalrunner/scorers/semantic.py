@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import threading
 
+from evalrunner.defaults import DEFAULT_THRESHOLD
 from evalrunner.models import CaseOutput, EvalCase, Score
 from evalrunner.scorers import answer_top1
 
@@ -29,7 +30,7 @@ class SemanticScorer:
     requires_judge = False
     requires_embedding = True
 
-    def __init__(self, embedder, *, threshold: float = 0.70, max_chars: int = 2000) -> None:
+    def __init__(self, embedder, *, threshold: float = DEFAULT_THRESHOLD, max_chars: int = 2000) -> None:
         self.embedder = embedder
         self.threshold = threshold
         self.max_chars = max_chars

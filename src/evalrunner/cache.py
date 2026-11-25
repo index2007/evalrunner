@@ -16,7 +16,7 @@ import threading
 import time
 from pathlib import Path
 
-SEP = "\x1f"
+from evalrunner.defaults import SEP
 
 
 def now_str() -> str:

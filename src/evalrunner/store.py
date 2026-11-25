@@ -13,6 +13,12 @@ from pathlib import Path
 from evalrunner.models import CaseOutput, RunRecord, Score
 from evalrunner.runner import RunOutcome
 
+_COUNT_SQL = {
+    "runs": "SELECT COUNT(*) FROM runs",
+    "cases": "SELECT COUNT(*) FROM cases",
+    "scores": "SELECT COUNT(*) FROM scores",
+}
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
   run_id TEXT PRIMARY KEY, created_at TEXT, sut TEXT, sut_params TEXT,
@@ -221,6 +227,7 @@ class Store:
         ]
 
     def count(self, table: str) -> int:
-        if table not in {"runs", "cases", "scores"}:
-            raise ValueError(f"未知表：{table}")
-        return int(self.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+        sql = _COUNT_SQL.get(table)
+        if sql is None:
+            raise ValueError(f"未知表：{table}；可选：{', '.join(_COUNT_SQL)}")
+        return int(self.conn.execute(sql).fetchone()[0])

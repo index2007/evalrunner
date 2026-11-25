@@ -11,14 +11,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from evalrunner.defaults import DEFAULT_THRESHOLD
 from evalrunner.mdtable import fmt_num, table
 from evalrunner.models import Score
 
 # 0.50 → 0.90，步长 0.05。覆盖"语义相似度阈值通常落在哪一段"，两端各留一格余量。
 DEFAULT_THRESHOLDS: list[float] = [round(0.50 + 0.05 * i, 2) for i in range(9)]
-# semantic_sim 的出厂阈值。cos_rows 的 passed_at_default 与 sweep 的 flipped 基准都取它，
-# 与 cli run --threshold 的默认值保持一致。
-DEFAULT_THRESHOLD = 0.70
+# 出厂阈值从 defaults 取：cos_rows 的 passed_at_default 与 sweep 的 flipped 基准都用它，
+# 与 cli run --threshold 的默认值同源。
 VERDICT_KINDS = ("correct", "partial", "wrong", "error")
 
 
@@ -86,20 +86,8 @@ def threshold_sweep(
     return sweep
 
 
-def judge_stability(data: dict, labels: dict[str, str] | None = None) -> dict:
-    """统计同一输入重复判定的档位方差，并可选地算 judge 与标注的一致率。
-
-    stable 的口径：该 case 全部判定都是同一档，且没有 error。没有判定（verdicts 为空）
-    不算 stable——没有重复就谈不上稳定，把它算成稳定会虚高翻转率为 0。
-
-    labels 的众数并列时取 dict 插入顺序第一个（即 verdicts 里先出现的档位），
-    同时把该 case 记进 ties，让人知道一致率里有靠约定拍定的条目。
-    """
-    rows = data.get("rows") or []
-    n_cases = len(rows)
-    repeats = max((len(row.get("verdicts") or []) for row in rows), default=0)
-    label_map = {key: value for key, value in (labels or {}).items() if value}
-
+def _tally(rows: list[dict]) -> tuple[dict[str, dict[str, Any]], dict[str, tuple[str | None, bool]], int]:
+    """逐 case 数档位、定众数、记翻转；返回 (by_case, modes, flipped)。"""
     by_case: dict[str, dict[str, Any]] = {}
     modes: dict[str, tuple[str | None, bool]] = {}
     flipped = 0
@@ -129,33 +117,61 @@ def judge_stability(data: dict, labels: dict[str, str] | None = None) -> dict:
             mode, tie = None, False
         modes[case_id] = (mode, tie)
 
-    agreement: dict[str, Any] | None = None
-    if label_map:
-        n = 0
-        agree = 0
-        disagree: list[str] = []
-        ties: list[str] = []
-        for row in rows:
-            case_id = row["case_id"]
-            if case_id not in label_map:
-                continue
-            mode, tie = modes[case_id]
-            if mode is None:
-                continue  # judge 全是 error，没有可比对的档位
-            n += 1
-            if tie:
-                ties.append(case_id)
-            if mode == label_map[case_id]:
-                agree += 1
-            else:
-                disagree.append(case_id)
-        agreement = {
-            "n": n,
-            "agree": agree,
-            "rate": (agree / n) if n else 0.0,
-            "disagree": disagree,
-            "ties": ties,
-        }
+    return by_case, modes, flipped
+
+
+def _agreement(
+    rows: list[dict],
+    label_map: dict[str, str],
+    modes: dict[str, tuple[str | None, bool]],
+) -> dict[str, Any] | None:
+    """judge 众数与标注的一致率；没有标注就返回 None。"""
+    if not label_map:
+        return None
+
+    n = 0
+    agree = 0
+    disagree: list[str] = []
+    ties: list[str] = []
+    for row in rows:
+        case_id = row["case_id"]
+        if case_id not in label_map:
+            continue
+        mode, tie = modes[case_id]
+        if mode is None:
+            continue  # judge 全是 error，没有可比对的档位
+        n += 1
+        if tie:
+            ties.append(case_id)
+        if mode == label_map[case_id]:
+            agree += 1
+        else:
+            disagree.append(case_id)
+    return {
+        "n": n,
+        "agree": agree,
+        "rate": (agree / n) if n else 0.0,
+        "disagree": disagree,
+        "ties": ties,
+    }
+
+
+def judge_stability(data: dict, labels: dict[str, str] | None = None) -> dict:
+    """统计同一输入重复判定的档位方差，并可选地算 judge 与标注的一致率。
+
+    stable 的口径：该 case 全部判定都是同一档，且没有 error。没有判定（verdicts 为空）
+    不算 stable——没有重复就谈不上稳定，把它算成稳定会虚高翻转率为 0。
+
+    labels 的众数并列时取 dict 插入顺序第一个（即 verdicts 里先出现的档位），
+    同时把该 case 记进 ties，让人知道一致率里有靠约定拍定的条目。
+    """
+    rows = data.get("rows") or []
+    n_cases = len(rows)
+    repeats = max((len(row.get("verdicts") or []) for row in rows), default=0)
+    label_map = {key: value for key, value in (labels or {}).items() if value}
+
+    by_case, modes, flipped = _tally(rows)
+    agreement = _agreement(rows, label_map, modes)
 
     return {
         "n_cases": n_cases,

@@ -7,12 +7,14 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from evalrunner.models import Answer, CaseOutput, EvalCase, RunRecord, Score
-from evalrunner.protocol import PreparableScorer
+from evalrunner.protocol import PreparableScorer, Scorer
 from evalrunner.provenance import Provenance
+from evalrunner.sut import SUTAdapter
 
 
 @dataclass
@@ -28,7 +30,15 @@ def make_run_id(sut_name: str, git_sha: str) -> str:
 
 
 class Runner:
-    def __init__(self, sut, scorers, *, max_workers: int = 4, retries: int = 1, run_id: str | None = None) -> None:
+    def __init__(
+        self,
+        sut: SUTAdapter,
+        scorers: Iterable[Scorer],
+        *,
+        max_workers: int = 4,
+        retries: int = 1,
+        run_id: str | None = None,
+    ) -> None:
         self.sut = sut
         self.scorers = list(scorers)
         self.max_workers = max(1, max_workers)

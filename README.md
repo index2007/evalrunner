@@ -2,7 +2,7 @@
 
 轻量级 LLM 评测/回归工具：JSONL 用例 → 多 scorer 打分 → SQLite 落库 → 与基线 diff 出退化清单。
 
-**状态：D1–D7 主体完成（2026-11-25）。** 两个被测对象（oncall RAG + 工单分类非 RAG）共用同一套 Runner/Store/report/diff；四个 scorer；校准实验完成（AI 复核口径）；lint 与 regression 两个 workflow **已在 GitHub Actions 首跑验证**（run 45557669791 / 45557669938，均 success）。剩余：D7 演示与简历、B.8 待触发、规范阶段 3（可选）。
+**状态：D1–D7 主体完成（2026-11-25）。** 两个被测对象（oncall RAG + 工单分类非 RAG）共用同一套 Runner/Store/report/diff；四个 scorer；校准实验完成（AI 复核口径）；lint 与 regression 两个 workflow **已在 GitHub Actions 首跑验证**（run 45557669791 / 45557669938，均 success）。剩余：D7 演示与简历。规范阶段 3 已完成；B.8 已移入后续迭代，不计入 V1。
 
 首个被测对象（SUT）是 `oncall-copilot`（只读，通过 HTTP 或结果文件交互，不共享代码与 venv）。
 
@@ -18,7 +18,7 @@
 8. `docs/第二被测对象-需求.md` — 第二个 SUT（工单分类）的开发需求与交付契约，交给独立工作区执行
 9. `docs/对接-工单分类SUT.md` — 对方交付的独立校验结果、契约差异与接通方案（先读这篇再动手接）
 10. `docs/D6-计划.md` — **D6 本体清单**：第二被测对象（已完成）+ CI（未完成，含 10 条 checklist）
-11. `docs/D6-前置与工程欠账.md` — HTTP SSE 适配器、工程欠账 B.1–B.7 的执行记录；B.8 待触发
+11. `docs/D6-前置与工程欠账.md` — HTTP SSE 适配器、工程欠账 B.1–B.7 的执行记录；B.8 已移入后续迭代
 12. `docs/规范收口-分阶段清单.md` — 静态规范（ruff/mypy）收口的分阶段计划与证据
 
 ## 快速开始

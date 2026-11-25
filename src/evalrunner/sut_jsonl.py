@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from evalrunner.models import Answer, CaseOutput, EvalCase
 
@@ -18,6 +19,7 @@ class JsonlReplaySUT:
     """读 `sut_dump_*.jsonl`（schema v1）：一行一个 case，缺行返回 error 而不是抛异常。"""
 
     name = "jsonl-replay"
+    params: dict[str, Any]
 
     def __init__(self, dump_path: str | Path) -> None:
         self.dump_path = Path(dump_path)

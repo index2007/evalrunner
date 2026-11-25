@@ -18,6 +18,7 @@ from evalrunner.calibration import (
     render_calibration_markdown,
     threshold_sweep,
 )
+from evalrunner.defaults import DEFAULT_THRESHOLD
 from evalrunner.diff import diff_runs
 from evalrunner.env import EnvError
 from evalrunner.models import EvalCase
@@ -360,7 +361,7 @@ def _cmd_calibrate(args: argparse.Namespace) -> int:
             "db": str(args.db),
             "n_scores": len(scores),
             "scored": len(rows),
-            "default_threshold": 0.70,
+            "default_threshold": DEFAULT_THRESHOLD,
         }
         if args.stability is not None:
             meta["stability_file"] = str(args.stability)
@@ -416,7 +417,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--cache", type=Path, default=Path(".cache/scorers.jsonl"), help="scorer 缓存 JSONL")
     p_run.add_argument("--env-file", type=Path, default=DEFAULT_ENV_FILE)
     p_run.add_argument("--oncall-env-file", help="可选：再叠加 oncall 的 env（仅补缺键）")
-    p_run.add_argument("--threshold", type=float, default=0.70, help="语义 scorer 判定阈值")
+    p_run.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD, help="语义 scorer 判定阈值")
     p_run.add_argument("--max-workers", type=int, default=4, help="SUT 与打分的并发上限；1 为串行")
     p_run.add_argument("--retries", type=int, default=1)
     p_run.add_argument("--run-id", help="自定义 run_id；默认 <时间戳>-<sut>-<git_sha[:7]>")
@@ -480,7 +481,3 @@ def main(argv: list[str] | None = None) -> int:
     except KeyError as exc:  # run_id 不存在：给一行提示，别甩 traceback
         print(f"error: {exc.args[0] if exc.args else exc}", file=sys.stderr)
         return 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

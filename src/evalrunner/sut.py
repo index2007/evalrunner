@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from evalrunner.models import Answer, CaseOutput, EvalCase
 
@@ -12,7 +12,7 @@ from evalrunner.models import Answer, CaseOutput, EvalCase
 @runtime_checkable
 class SUTAdapter(Protocol):
     name: str
-    params: dict
+    params: dict[str, Any]
 
     def run_one(self, case: EvalCase) -> CaseOutput: ...
 
@@ -24,6 +24,8 @@ class ReplaySUT:
     error / rerank_top1 / ttft_ms / latency_ms / cost_cny / causes / citations /
     recall_urls / context_urls（旧转储没有 context_urls，按空处理）。
     """
+
+    params: dict[str, Any]
 
     def __init__(self, dump_path: str | Path, *, variant: str | None = None) -> None:
         self.dump_path = Path(dump_path)

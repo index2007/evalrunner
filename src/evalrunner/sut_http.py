@@ -22,6 +22,7 @@ import urllib.request
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from evalrunner.models import Answer, CaseOutput, EvalCase
 
@@ -33,7 +34,7 @@ class SSEProtocolError(RuntimeError):
 @dataclass(frozen=True)
 class SSEEvent:
     event: str
-    data: dict
+    data: dict[str, Any]
 
 
 def parse_sse(lines: Iterable[str]) -> Iterator[SSEEvent]:
@@ -71,7 +72,7 @@ def _frame(event: str, data_lines: list[str]) -> SSEEvent:
     return SSEEvent(event=event, data=payload)
 
 
-def _default_stream(url: str, payload: dict, timeout: float) -> Iterator[str]:
+def _default_stream(url: str, payload: dict[str, Any], timeout: float) -> Iterator[str]:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
         url,
@@ -88,6 +89,7 @@ def _default_stream(url: str, payload: dict, timeout: float) -> Iterator[str]:
 
 class AskSSESUT:
     name = "oncall-ask-sse"
+    params: dict[str, Any]
 
     def __init__(
         self,
@@ -115,16 +117,16 @@ class AskSSESUT:
             return str(json.load(resp).get("url") or "")
 
     def run_one(self, case: EvalCase) -> CaseOutput:
-        payload: dict = {"query": case.input, "stream": True}
+        payload: dict[str, Any] = {"query": case.input, "stream": True}
         if self.top_n is not None:
             payload["top_n"] = self.top_n
 
         started = time.perf_counter()
         ttft_ms: float | None = None
         deltas: list[str] = []
-        meta: dict = {}
+        meta: dict[str, Any] = {}
         context: list[dict] = []
-        done: dict | None = None
+        done: dict[str, Any] | None = None
         error: str | None = None
 
         try:
@@ -152,9 +154,9 @@ class AskSSESUT:
     def _build(
         self,
         case: EvalCase,
-        done: dict,
-        meta: dict,
-        context: list[dict],
+        done: dict[str, Any],
+        meta: dict[str, Any],
+        context: list[dict[str, Any]],
         deltas: list[str],
         ttft_ms: float | None,
         error: str | None,

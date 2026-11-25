@@ -78,17 +78,9 @@ def _casetable(items: list[dict]) -> str:
     )
 
 
-def render_run_markdown(record: dict) -> str:
-    """渲染单次运行的摘要页。
-
-    溯源值先 ``str(...)``：created_at 可能是 datetime、temperature 可能是普通值，
-    报告层不该假设类型。
-    """
-    totals = record.get("totals") or {}
-    provenance = record.get("provenance_sources") or {}
-
-    lines = [f"# 评测报告：{cell(record.get('run_id'))}", "", "## 溯源", ""]
-    provenance_rows: list[list[Any]] = []
+def _provenance_rows(record: dict, provenance: dict) -> list[list[Any]]:
+    """溯源表：值一律 `str()` 后再拼 measured/declared 标记。"""
+    rows: list[list[Any]] = []
     for field in (
         "sut",
         "git_sha",
@@ -102,10 +94,12 @@ def render_run_markdown(record: dict) -> str:
         value = _text(record.get(field))
         key = provenance.get(field)
         label = _PROVENANCE_LABELS.get(key) if isinstance(key, str) else None
-        provenance_rows.append([field, f"{value}{label}" if label else value])
-    lines.append(table(["字段", "值"], provenance_rows))
+        rows.append([field, f"{value}{label}" if label else value])
+    return rows
 
-    lines += ["", "## 指标", ""]
+
+def _metric_block(totals: dict) -> str:
+    """按 scorer 展开的指标表；没有任何 scorer 时返回「（无）」。"""
     metric_rows: list[list[Any]] = []
     for name in _scorer_names(totals):
         metric_rows.append(
@@ -119,15 +113,13 @@ def render_run_markdown(record: dict) -> str:
                 _fmt_decimal(totals.get(f"{name}.mean_value"), 3),
             ]
         )
-    lines.append(
-        table(
-            ["scorer", "n", "scored", "passed", "failed", "pass_rate", "mean_value"],
-            metric_rows,
-        )
-        if metric_rows
-        else "（无）"
-    )
+    if not metric_rows:
+        return "（无）"
+    return table(["scorer", "n", "scored", "passed", "failed", "pass_rate", "mean_value"], metric_rows)
 
+
+def _cost_parts(record: dict, totals: dict) -> list[str]:
+    """成本/耗时一行里的各项；老 run 缺 `embedding_http_requests` 时整项不出现。"""
     cost = record.get("cost_cny")
     if cost is None:
         cost = totals.get("cost_cny")
@@ -138,23 +130,37 @@ def render_run_markdown(record: dict) -> str:
     if n_errors is None:
         n_errors = totals.get("n_errors")
 
-    summary = [
+    parts = [
         f"成本 {_fmt_decimal(cost, 4)} 元",
         f"耗时 {_fmt_decimal(elapsed, 1)} s",
         f"用例 {_fmt_int(record.get('n_cases'))}",
         f"错误 {_fmt_int(n_errors)}",
         f"拒答 {_fmt_int(totals.get('abstained'))}",
     ]
-    # 老 run 没有这个键：不渲染，避免把"没统计"显示成 0
     embed_requests = totals.get("embedding_http_requests")
     if embed_requests is not None:
-        summary.append(f"embedding 请求 {_fmt_int(embed_requests)}")
+        parts.append(f"embedding 请求 {_fmt_int(embed_requests)}")
+    return parts
 
-    lines += [
+
+def render_run_markdown(record: dict) -> str:
+    """渲染单次运行的摘要页：溯源 → 指标 → 成本与耗时 → 口径。"""
+    totals = record.get("totals") or {}
+    provenance = record.get("provenance_sources") or {}
+    lines = [
+        f"# 评测报告：{cell(record.get('run_id'))}",
+        "",
+        "## 溯源",
+        "",
+        table(["字段", "值"], _provenance_rows(record, provenance)),
+        "",
+        "## 指标",
+        "",
+        _metric_block(totals),
         "",
         "## 成本与耗时",
         "",
-        " · ".join(summary),
+        " · ".join(_cost_parts(record, totals)),
         "",
         "## 口径",
         "",
