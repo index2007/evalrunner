@@ -55,7 +55,7 @@ class SemanticScorer:
             return
         try:
             vectors = self.embedder.embed_many(list(texts))
-        except Exception:
+        except Exception:  # noqa: BLE001  预取失败退回逐 case 重试，错误各自落到 Score.detail
             return
         self._prefetched = dict(zip(texts, vectors, strict=True))
 

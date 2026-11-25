@@ -87,7 +87,7 @@ class Runner:
             started = time.perf_counter()
             try:
                 output: CaseOutput = self.sut.run_one(case)
-            except Exception as exc:  # 适配器抛异常才算失败；返回 error 字段的不重试（那是 SUT 自己的结果）
+            except Exception as exc:  # noqa: BLE001  适配器抛任意异常都要重试；返回 error 字段的不重试；返回 error 字段的不重试（那是 SUT 自己的结果）
                 last = exc
                 continue
             if output.latency_ms is None:
@@ -111,7 +111,7 @@ class Runner:
                 continue
             try:
                 scorer.prepare(cases, outputs)
-            except Exception:
+            except Exception:  # noqa: BLE001  预取失败要退回逐 case，不能让整轮 run 挂掉
                 continue
 
     def _score(self, cases: list[EvalCase], outputs: list[CaseOutput]) -> list[Score]:
@@ -131,7 +131,7 @@ class Runner:
         for scorer in self.scorers:
             try:
                 scores.append(scorer.score(case, output))
-            except Exception as exc:  # 单个 scorer 崩了不该毁掉整次运行
+            except Exception as exc:  # noqa: BLE001  单个 scorer 崩了不该毁掉整次运行
                 scores.append(
                     Score(
                         case_id=case.case_id,

@@ -6,8 +6,7 @@ import hashlib
 
 import pytest
 
-from evalrunner.cache import JsonlCache, judge_key
-from evalrunner.clients.judge import JudgeClient, JudgeError
+from evalrunner.clients.judge import JudgeError
 from evalrunner.models import Answer, CaseOutput, EvalCase, Expected
 from evalrunner.scorers.judge import PROMPT_TEMPLATE, PROMPT_VERSION, JudgeScorer
 
@@ -110,7 +109,7 @@ def test_multi_term_gold_goes_into_one_prompt():
 
 
 def test_prompt_version_is_derived_from_template():
-    assert PROMPT_VERSION == hashlib.sha256(PROMPT_TEMPLATE.encode("utf-8")).hexdigest()[:12]
+    assert hashlib.sha256(PROMPT_TEMPLATE.encode("utf-8")).hexdigest()[:12] == PROMPT_VERSION
     assert len(PROMPT_VERSION) == 12
 
 

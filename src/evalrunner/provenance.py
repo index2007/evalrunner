@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable
 
 from evalrunner.dataset import dataset_hash
 from evalrunner.models import EvalCase
@@ -43,7 +43,7 @@ def read_git_sha(repo: str | Path) -> str:
     packed = git_dir / "packed-refs"
     if packed.exists():
         for line in packed.read_text(encoding="utf-8").splitlines():
-            if not line or line.startswith("#") or line.startswith("^"):
+            if not line or line.startswith(("#", "^")):
                 continue
             sha, _, name = line.partition(" ")
             if name.strip() == ref:

@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import threading
 import time
-
-import pytest
+from typing import ClassVar
 
 from evalrunner.models import Answer, CaseOutput, EvalCase, Expected, Score
 from evalrunner.provenance import Provenance
 from evalrunner.runner import Runner, make_run_id
-
 
 PROV = Provenance(
     git_sha="c1f712e" + "0" * 33,
@@ -29,7 +27,7 @@ def case(case_id: str) -> EvalCase:
 
 class FakeSUT:
     name = "fake"
-    params = {"variant": "v1"}
+    params: ClassVar[dict] = {"variant": "v1"}
 
     def __init__(self, fail_on: set[str] | None = None, delay: float = 0.0):
         self.fail_on = fail_on or set()
@@ -52,7 +50,7 @@ class CountingScorer:
     version = "v1"
     requires_judge = False
     requires_embedding = False
-    params = {"thr": 0.5}
+    params: ClassVar[dict] = {"thr": 0.5}
 
     def score(self, c, output):
         return Score(case_id=c.case_id, scorer=self.name, version=self.version, value=1.0, passed=True)
@@ -63,7 +61,7 @@ class ExplodingScorer:
     version = "v1"
     requires_judge = False
     requires_embedding = False
-    params = {}
+    params: ClassVar[dict] = {}
 
     def score(self, c, output):
         raise RuntimeError("scorer down")
@@ -149,7 +147,7 @@ def test_failed_case_stays_out_of_scored_and_passed():
         version = "v1"
         requires_judge = False
         requires_embedding = False
-        params = {}
+        params: ClassVar[dict] = {}
 
         def score(self, c, output):
             if c.case_id == "c1":
@@ -171,7 +169,7 @@ def test_totals_math():
         version = "v1"
         requires_judge = False
         requires_embedding = False
-        params = {}
+        params: ClassVar[dict] = {}
 
         def score(self, c, output):
             passed = c.case_id.endswith("0")
@@ -264,7 +262,7 @@ class SecondScorer:
     version = "v1"
     requires_judge = False
     requires_embedding = False
-    params = {}
+    params: ClassVar[dict] = {}
 
     def score(self, c, output):
         return Score(case_id=c.case_id, scorer=self.name, version=self.version, value=0.5, passed=False)
@@ -279,7 +277,7 @@ def test_scoring_uses_concurrency_but_stays_bounded():
         version = "v1"
         requires_judge = True
         requires_embedding = False
-        params = {}
+        params: ClassVar[dict] = {}
 
         def score(self, c, output):
             with lock:

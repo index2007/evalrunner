@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from evalrunner.report import (
     render_diff_json,
@@ -167,7 +167,7 @@ def test_run_json_roundtrips_record_and_scores():
             "detail": {},
         }
     ]
-    record = _record(created_at=datetime(2026, 11, 23, 10, 0, tzinfo=timezone.utc))
+    record = _record(created_at=datetime(2026, 11, 23, 10, 0, tzinfo=UTC))
 
     loaded = json.loads(render_run_json(record, scores))
 

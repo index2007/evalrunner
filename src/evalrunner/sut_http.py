@@ -19,9 +19,9 @@ import json
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterable, Iterator
 
 from evalrunner.models import Answer, CaseOutput, EvalCase
 
@@ -50,8 +50,7 @@ def parse_sse(lines: Iterable[str]) -> Iterator[SSEEvent]:
         if line.startswith(":"):
             continue
         field, _, value = line.partition(":")
-        if value.startswith(" "):
-            value = value[1:]
+        value = value.removeprefix(" ")
         if field == "event":
             event = value
         elif field == "data":

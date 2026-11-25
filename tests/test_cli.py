@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC
 
 import pytest
 
@@ -10,7 +11,6 @@ from evalrunner import dataset
 from evalrunner.cli import main
 from evalrunner.models import EvalCase, Expected
 from evalrunner.store import Store
-
 
 ROW = {
     "variant": "full",
@@ -76,12 +76,12 @@ def test_multi_variant_dump_requires_variant(workspace, capsys):
 
 
 def test_unknown_variant_is_rejected(workspace, capsys):
-    assert main(base_args(workspace) + ["--variant", "nope"]) == 2
+    assert main([*base_args(workspace), "--variant", "nope"]) == 2
     assert "没有档位" in capsys.readouterr().err
 
 
 def test_successful_run_writes_scores(workspace, capsys):
-    assert main(base_args(workspace) + ["--variant", "full", "--run-id", "r1"]) == 0
+    assert main([*base_args(workspace), "--variant", "full", "--run-id", "r1"]) == 0
     out = capsys.readouterr().out
     assert "run_id: r1" in out and "cases=2" in out
     with Store(workspace / "runs" / "eval.db") as store:
@@ -93,7 +93,7 @@ def test_successful_run_writes_scores(workspace, capsys):
 
 
 def test_duplicate_run_id_exits_one(workspace, capsys):
-    args = base_args(workspace) + ["--variant", "full", "--run-id", "r1"]
+    args = [*base_args(workspace), "--variant", "full", "--run-id", "r1"]
     assert main(args) == 0
     assert main(args) == 1
     assert "已存在" in capsys.readouterr().err
@@ -101,21 +101,21 @@ def test_duplicate_run_id_exits_one(workspace, capsys):
 
 def test_missing_temperature_exits_one(workspace, capsys):
     args = [a for a in base_args(workspace) if a not in {"--temperature", "0"}]
-    assert main(args + ["--variant", "full"]) == 1
+    assert main([*args, "--variant", "full"]) == 1
     assert "temperature" in capsys.readouterr().err
 
 
 def test_missing_results_exits_two(workspace, capsys):
-    args = [a for a in base_args(workspace)]
+    args = list(base_args(workspace))
     idx = args.index("--results")
     del args[idx : idx + 2]
-    assert main(args + ["--variant", "full"]) == 2
+    assert main([*args, "--variant", "full"]) == 2
     assert "--results" in capsys.readouterr().err
 
 
 def test_diff_out_directory_writes_both_files(tmp_dir):
     # B.6：run 的 --out 是目录，diff 以前把目录当文件写，抛 PermissionError。
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from evalrunner.models import RunRecord, Score
     from evalrunner.runner import RunOutcome
@@ -123,7 +123,7 @@ def test_diff_out_directory_writes_both_files(tmp_dir):
     def record(run_id: str) -> RunRecord:
         return RunRecord(
             run_id=run_id,
-            created_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc),
+            created_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
             sut="fake",
             git_sha="sha",
             dataset_hash="h",
@@ -158,12 +158,12 @@ def test_diff_out_directory_writes_both_files(tmp_dir):
 
 def _seed_diff_runs(db, ids: list[str]) -> None:
     """建几条只有 keyword 分数的最小 run；created_at 递增，最后一条就是"最新"。"""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from evalrunner.models import RunRecord, Score
     from evalrunner.runner import RunOutcome
 
-    base = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+    base = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
     with Store(db) as store:
         for index, run_id in enumerate(ids):
             record = RunRecord(
@@ -279,7 +279,7 @@ def ticket_workspace(tmp_dir):
 
 
 def test_jsonl_replay_with_label_exact(ticket_workspace, capsys):
-    assert main(ticket_args(ticket_workspace) + ["--run-id", "ticket-1"]) == 0
+    assert main([*ticket_args(ticket_workspace), "--run-id", "ticket-1"]) == 0
     out = capsys.readouterr().out
     assert "sut:    jsonl-replay" in out and "label_exact" in out
     with Store(ticket_workspace / "runs" / "eval.db") as store:
@@ -291,14 +291,14 @@ def test_jsonl_replay_with_label_exact(ticket_workspace, capsys):
 
 
 def test_scorers_flag_limits_set_but_keeps_abstain_guard(workspace, capsys):
-    assert main(base_args(workspace) + ["--variant", "full", "--scorers", "keyword_hit", "--run-id", "r2"]) == 0
+    assert main([*base_args(workspace), "--variant", "full", "--scorers", "keyword_hit", "--run-id", "r2"]) == 0
     with Store(workspace / "runs" / "eval.db") as store:
         assert {s.scorer for s in store.scores_for("r2")} == {"keyword_hit", "abstain_guard"}
 
 
 def test_unknown_scorer_name_is_rejected(ticket_workspace):
     with pytest.raises(SystemExit) as exc:
-        main(ticket_args(ticket_workspace) + ["--scorers", "label_exact,nope"])
+        main([*ticket_args(ticket_workspace), "--scorers", "label_exact,nope"])
     assert exc.value.code == 2
 
 

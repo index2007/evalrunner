@@ -6,6 +6,7 @@ Windows 沙箱 token 不是 owner，读写会 WinError 5。
 
 from __future__ import annotations
 
+import itertools
 import json
 
 from evalrunner.calibration import (
@@ -104,7 +105,7 @@ def test_default_thresholds_shape():
     assert len(DEFAULT_THRESHOLDS) == 9
     assert DEFAULT_THRESHOLDS[0] == 0.50
     assert DEFAULT_THRESHOLDS[-1] == 0.90
-    assert all(round(b - a, 2) == 0.05 for a, b in zip(DEFAULT_THRESHOLDS, DEFAULT_THRESHOLDS[1:]))
+    assert all(round(b - a, 2) == 0.05 for a, b in itertools.pairwise(DEFAULT_THRESHOLDS))
 
 
 # -- judge_stability -------------------------------------------------------

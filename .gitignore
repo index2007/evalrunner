@@ -23,3 +23,4 @@ pytest-cache-files-*/
 
 # scorer ª∫¥Ê£®1.7 MB£¨ø…÷ÿΩ®£©
 .cache/
+.ruff_cache/

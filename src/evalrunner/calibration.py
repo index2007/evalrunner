@@ -107,7 +107,7 @@ def judge_stability(data: dict, labels: dict[str, str] | None = None) -> dict:
     for row in rows:
         case_id = row["case_id"]
         verdicts = [str(v) for v in (row.get("verdicts") or [])]
-        counts = {kind: 0 for kind in VERDICT_KINDS}
+        counts = dict.fromkeys(VERDICT_KINDS, 0)
         tally: dict[str, int] = {}
         for verdict in verdicts:
             if verdict in counts:

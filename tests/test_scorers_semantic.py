@@ -216,7 +216,7 @@ def test_fallback_fetch_is_single_flight_across_threads():
     outputs = [output("答", case_id=f"c{i}") for i in range(8)]
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        scores = list(pool.map(lambda pair: scorer.score(*pair), zip(cases, outputs)))
+        scores = list(pool.map(lambda pair: scorer.score(*pair), zip(cases, outputs, strict=False)))
 
     assert all(s.value == pytest.approx(1.0) for s in scores)
     assert emb.requests == 1

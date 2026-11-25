@@ -22,7 +22,7 @@ from evalrunner.cache import JsonlCache, now_str
 from evalrunner.clients._http import PostJson, post_json
 
 VERDICTS = ("correct", "partial", "wrong")
-_FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.S)
+_FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
 
 
 class JudgeError(RuntimeError):

@@ -47,7 +47,7 @@ class EmbeddingClient:
             key = embed_key(self.model, text)
             entry = self.cache.get(key)
             if entry is None:
-                if text not in [t for t in misses]:
+                if text not in misses:
                     misses.append(text)
             else:
                 vectors[text] = entry["v"]

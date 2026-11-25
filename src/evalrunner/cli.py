@@ -83,7 +83,9 @@ def _build_scorers(args: argparse.Namespace, env: dict[str, str], cache):
 
     # 缺省（不传 --scorers）保持原有四件套；显式给了就只跑点名的那些
     wanted: list[str] | None = getattr(args, "scorers", None)
-    wants = lambda name: wanted is None or name in wanted
+
+    def wants(name: str) -> bool:
+        return wanted is None or name in wanted
 
     scorers: list[Scorer] = []
     if wants("keyword_hit"):

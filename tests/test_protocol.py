@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from evalrunner.models import Answer, CaseOutput, Score
 from evalrunner.protocol import Scorer
 

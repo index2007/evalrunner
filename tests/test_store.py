@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import sqlite3
+from typing import ClassVar
 
 import pytest
 
 from evalrunner.models import Answer, CaseOutput, EvalCase, Expected, Score
 from evalrunner.provenance import Provenance
-from evalrunner.runner import Runner, RunOutcome
+from evalrunner.runner import Runner
 from evalrunner.store import RunExistsError, Store
-
 
 PROV = Provenance(
     git_sha="c1f712e" + "0" * 33,
@@ -25,7 +25,7 @@ PROV = Provenance(
 
 class FakeSUT:
     name = "fake-sut"
-    params = {"variant": "full"}
+    params: ClassVar[dict] = {"variant": "full"}
 
     def run_one(self, c: EvalCase) -> CaseOutput:
         return CaseOutput(
@@ -42,7 +42,7 @@ class HalfScorer:
     version = "v1"
     requires_judge = False
     requires_embedding = False
-    params = {"threshold": 0.5}
+    params: ClassVar[dict] = {"threshold": 0.5}
 
     def score(self, c, output):
         passed = not c.case_id.endswith("0")
@@ -127,15 +127,13 @@ def test_abstained_roundtrips_as_bool(tmp_dir):
 
 
 def test_missing_run_raises_keyerror(tmp_dir):
-    with Store(tmp_dir / "eval.db") as store:
-        with pytest.raises(KeyError):
-            store.load_run("nope")
+    with Store(tmp_dir / "eval.db") as store, pytest.raises(KeyError):
+        store.load_run("nope")
 
 
 def test_unknown_table_is_rejected(tmp_dir):
-    with Store(tmp_dir / "eval.db") as store:
-        with pytest.raises(ValueError):
-            store.count("scores; drop table runs")
+    with Store(tmp_dir / "eval.db") as store, pytest.raises(ValueError):
+        store.count("scores; drop table runs")
 
 
 def test_json_columns_are_text_not_pickled(tmp_dir, outcome):

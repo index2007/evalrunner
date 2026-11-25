@@ -192,9 +192,11 @@ def render_diff_markdown(diff: Mapping[str, Any], *, candidate_note: str = "") -
     if mismatch:
         lines += [
             "",
-            "> ⚠️ 两次运行的 dataset_hash 不同："
-            f"{cell(mismatch.get('baseline_hash'))} → {cell(mismatch.get('candidate_hash'))}，"
-            "对比结果按 case_id 对齐，口径可能有变。",
+            (
+                "> ⚠️ 两次运行的 dataset_hash 不同："
+                f"{cell(mismatch.get('baseline_hash'))} → {cell(mismatch.get('candidate_hash'))}，"
+                "对比结果按 case_id 对齐，口径可能有变。"
+            ),
         ]
 
     summary_row = [

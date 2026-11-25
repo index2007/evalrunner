@@ -119,6 +119,6 @@ def test_ledger_appends_new_ids_only(converted, tmp_dir):
     ledger = tmp_dir / "case_ids.txt"
     dataset.sync_id_ledger(ledger, converted[:10])
     new_case = EvalCase(case_id="e999", input="new", expected={"keywords": ["k"]})
-    state = dataset.sync_id_ledger(ledger, converted[:10] + [new_case])
+    state = dataset.sync_id_ledger(ledger, [*converted[:10], new_case])
     assert state["added"] == ["e999"]
     assert dataset.read_id_ledger(ledger)[-1] == "e999"

@@ -7,14 +7,14 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from evalrunner.diff import diff_runs
 from evalrunner.models import RunRecord, Score
 from evalrunner.runner import RunOutcome
 from evalrunner.store import Store
 
-CREATED = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+CREATED = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 
 
 def _record(
