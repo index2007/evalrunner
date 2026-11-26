@@ -1,4 +1,4 @@
-﻿# evalrunner
+# evalrunner
 
 轻量级 LLM 评测/回归工具：JSONL 用例 → 多 scorer 打分 → SQLite 落库 → 与基线 diff 出退化清单。
 
@@ -19,7 +19,7 @@
 7. `docs/D5-标注说明.md` — 20 条三档标注、校对记录（AI 复核，§10.4）与校准结果（§8）
 8. `docs/第二被测对象-需求.md` — 第二个 SUT（工单分类）的开发需求与交付契约，交给独立工作区执行
 9. `docs/对接-工单分类SUT.md` — 对方交付的独立校验结果、契约差异与接通方案（先读这篇再动手接）
-10. `docs/D6-计划.md` — **D6 本体清单**：第二被测对象（已完成）+ CI（未完成，含 10 条 checklist）
+10. `docs/D6-计划.md` — **D6 本体清单**：第二被测对象与 CI 均已完成（含 10 条 checklist 与 Actions 首跑记录）
 11. `docs/D6-前置与工程欠账.md` — HTTP SSE 适配器、工程欠账 B.1–B.7 的执行记录；B.8 已移入后续迭代
 12. `docs/规范收口-分阶段清单.md` — 静态规范（ruff/mypy）收口的分阶段计划与证据
 13. `docs/D7-计划.md` — D7 的计划与执行记录（干净目录实测、演示与简历的交付口径）
@@ -36,7 +36,7 @@
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple pydantic>=2.6 pytest>=8
+.\.venv\Scripts\python.exe -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple "pydantic>=2.6" "pytest>=8"
 $env:PYTHONPATH = "$PWD\src"
 
 # 1) 评测工单分类回放（非 RAG），落 SQLite + run.md/run.json
@@ -71,7 +71,7 @@ $env:PYTHONPATH = "$PWD\src"
 # venv 已建好；重建时用
 #   ...\default-workspace\tools\python312\python.exe -m venv .venv
 # 依赖（国内网络走镜像，否则 2 分钟装不完）
-.\.venv\Scripts\python.exe -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple pydantic>=2.6 pytest>=8
+.\.venv\Scripts\python.exe -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple "pydantic>=2.6" "pytest>=8"
 
 # CLI（src 布局未做 editable install，venv 里有一条 evalrunner-src.pth 指向 src/）
 .\.venv\Scripts\python.exe -m evalrunner --help
