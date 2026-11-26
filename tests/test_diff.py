@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from datetime import UTC, datetime
 
 from evalrunner.diff import diff_runs
@@ -39,8 +38,15 @@ def _record(
     )
 
 
-def _score(case_id: str, *, value: float | None, passed: bool, scorer: str = "kw") -> Score:
-    return Score(case_id=case_id, scorer=scorer, version="v1", value=value, passed=passed)
+def _score(
+    case_id: str,
+    *,
+    value: float | None,
+    passed: bool,
+    scorer: str = "kw",
+    detail: dict | None = None,
+) -> Score:
+    return Score(case_id=case_id, scorer=scorer, version="v1", value=value, passed=passed, detail=detail or {})
 
 
 def _outcome(run_id: str, scores: list[Score], **record_kwargs) -> RunOutcome:
@@ -69,6 +75,7 @@ def test_improved_on_passed_flip(tmp_dir):
             "baseline_passed": False,
             "candidate_passed": True,
             "note": "passed_flip",
+            "broken": False,
         }
     ]
     assert result["summary"]["improved"] == 1
@@ -107,6 +114,7 @@ def test_added_when_pair_only_in_candidate(tmp_dir):
         "baseline_passed": None,
         "candidate_passed": False,
         "note": None,
+        "broken": False,
     }
     assert result["summary"]["added"] == 1
     assert result["summary"]["unchanged"] == 1
@@ -238,21 +246,24 @@ def test_summary_matches_changes_in_fixed_scenario(tmp_dir):
         ("c2", "regressed"),
         ("c3", "added"),
     ]
-    counts = Counter(c["kind"] for c in changes)
     summary = result["summary"]
     assert summary == {
         "n_cases": 3,
         "n_changes": 3,
         "improved": 1,
         "regressed": 1,
+        "now_scored": 0,
+        "unscored": 0,
+        "broken": 0,
         "added": 1,
         "removed": 0,
-        "unscored": 0,
         "unchanged": 0,
     }
     assert summary["n_changes"] == len(changes)
-    for kind in ("improved", "regressed", "added", "removed", "unscored"):
-        assert summary[kind] == counts[kind]
+    assert summary["improved"] == sum(1 for c in changes if c["kind"] == "improved" and c["note"] != "now_scored")
+    assert summary["regressed"] == sum(1 for c in changes if c["kind"] == "regressed" and c["note"] != "now_scored")
+    for kind in ("added", "removed"):
+        assert summary[kind] == sum(1 for c in changes if c["kind"] == kind)
 
 
 def test_changes_sorted_by_case_then_scorer(tmp_dir):
@@ -325,3 +336,93 @@ def test_becoming_unscored_is_not_a_regression(tmp_dir):
     assert change["baseline_value"] == 0.4 and change["candidate_value"] is None
     assert result["summary"]["regressed"] == 0
     assert result["summary"]["unscored"] == 1
+
+
+def test_crashed_scorer_is_flagged_broken(tmp_dir):
+    baseline = _outcome("b", [_score("c1", value=1.0, passed=True, scorer="llm_judge")])
+    candidate = _outcome(
+        "c",
+        [
+            _score(
+                "c1",
+                value=None,
+                passed=False,
+                scorer="llm_judge",
+                detail={"error": "JudgeError: judge HTTP 401"},
+            )
+        ],
+    )
+    with _store(tmp_dir, baseline, candidate) as store:
+        result = diff_runs(store, "b", "c")
+
+    (change,) = result["changes"]
+    assert change["broken"] is True
+    assert change["kind"] == "unscored"
+    assert result["summary"]["broken"] == 1
+    assert result["summary"]["unscored"] == 0  # broken 与 unscored 互斥
+    assert result["summary"]["regressed"] == 0
+
+
+def test_empty_output_is_broken_but_genuine_inapplicable_is_not(tmp_dir):
+    baseline = _outcome(
+        "b",
+        [
+            _score("c1", value=1.0, passed=True, scorer="llm_judge"),
+            _score("c2", value=1.0, passed=True, scorer="llm_judge"),
+        ],
+        n_cases=2,
+    )
+    candidate = _outcome(
+        "c",
+        [
+            _score(
+                "c1",
+                value=None,
+                passed=False,
+                scorer="llm_judge",
+                detail={"applicable": True, "reason": "empty_output"},
+            ),
+            _score(
+                "c2",
+                value=None,
+                passed=False,
+                scorer="llm_judge",
+                detail={"applicable": False, "reason": "must_abstain"},
+            ),
+        ],
+        n_cases=2,
+    )
+    with _store(tmp_dir, baseline, candidate) as store:
+        result = diff_runs(store, "b", "c")
+
+    by_case = {change["case_id"]: change for change in result["changes"]}
+    assert by_case["c1"]["broken"] is True
+    assert by_case["c2"]["broken"] is False
+    assert result["summary"]["broken"] == 1
+    assert result["summary"]["unscored"] == 1
+
+
+def test_now_scored_pass_counts_as_gained_not_improved(tmp_dir):
+    baseline = _outcome("b", [_score("c1", value=None, passed=False, scorer="llm_judge")])
+    candidate = _outcome("c", [_score("c1", value=0.9, passed=True, scorer="llm_judge")])
+    with _store(tmp_dir, baseline, candidate) as store:
+        result = diff_runs(store, "b", "c")
+
+    (change,) = result["changes"]
+    assert change["note"] == "now_scored"
+    assert change["kind"] == "improved"
+    assert result["summary"]["improved"] == 0
+    assert result["summary"]["now_scored"] == 1
+
+
+def test_now_scored_fail_is_not_a_regression(tmp_dir):
+    baseline = _outcome("b", [_score("c1", value=None, passed=False, scorer="llm_judge")])
+    candidate = _outcome("c", [_score("c1", value=0.2, passed=False, scorer="llm_judge")])
+    with _store(tmp_dir, baseline, candidate) as store:
+        result = diff_runs(store, "b", "c")
+
+    (change,) = result["changes"]
+    assert change["note"] == "now_scored"
+    assert change["kind"] == "regressed"
+    assert result["summary"]["regressed"] == 0
+    assert result["summary"]["now_scored"] == 1

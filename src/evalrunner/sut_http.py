@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
@@ -113,7 +114,8 @@ class AskSSESUT:
         return f"{self.base_url}{path}"
 
     def _default_fetch_url(self, chunk_id: str) -> str:
-        with urllib.request.urlopen(self._url(f"/v1/sources/{chunk_id}"), timeout=self.timeout) as resp:
+        quoted = urllib.parse.quote(str(chunk_id), safe="")
+        with urllib.request.urlopen(self._url(f"/v1/sources/{quoted}"), timeout=self.timeout) as resp:
             return str(json.load(resp).get("url") or "")
 
     def run_one(self, case: EvalCase) -> CaseOutput:

@@ -128,3 +128,33 @@ def test_empty_input_returns_empty_without_request(tmp_dir):
     client = make_client(tmp_dir, ok_post(calls))
     assert client.embed_many([]) == []
     assert calls == []
+
+
+def test_rejects_out_of_range_index(tmp_dir):
+    def post(url, payload, headers, timeout):
+        return {"data": [{"index": 5, "embedding": [1.0]}]}
+
+    with pytest.raises(EmbeddingError, match="非法 index"):
+        make_client(tmp_dir, post).embed_many(["a"])
+
+
+def test_rejects_non_int_index(tmp_dir):
+    def post(url, payload, headers, timeout):
+        return {"data": [{"index": "0", "embedding": [1.0]}]}
+
+    with pytest.raises(EmbeddingError, match="非法 index"):
+        make_client(tmp_dir, post).embed_many(["a"])
+
+
+def test_requests_counter_is_thread_safe(tmp_dir):
+    import time as time_module
+    from concurrent.futures import ThreadPoolExecutor
+
+    def post(url, payload, headers, timeout):
+        time_module.sleep(0.02)
+        return {"data": [{"index": 0, "embedding": [1.0]}]}
+
+    client = make_client(tmp_dir, post)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda i: client.embed_many([f"text-{i}"]), range(8)))
+    assert client.requests == 8

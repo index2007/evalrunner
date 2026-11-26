@@ -57,6 +57,7 @@ def _change(**overrides):
         "baseline_passed": True,
         "candidate_passed": False,
         "note": "passed_flip",
+        "broken": False,
     }
     change.update(overrides)
     return change
@@ -67,7 +68,10 @@ def _summary(changes):
         "n_cases": 50,
         "n_changes": len(changes),
         "improved": sum(1 for c in changes if c["kind"] == "improved" and c["note"] != "now_scored"),
-        "regressed": sum(1 for c in changes if c["kind"] == "regressed"),
+        "regressed": sum(1 for c in changes if c["kind"] == "regressed" and c["note"] != "now_scored"),
+        "now_scored": sum(1 for c in changes if c["note"] == "now_scored"),
+        "unscored": sum(1 for c in changes if c["kind"] == "unscored" and not c["broken"]),
+        "broken": sum(1 for c in changes if c["broken"]),
         "added": sum(1 for c in changes if c["kind"] == "added"),
         "removed": sum(1 for c in changes if c["kind"] == "removed"),
         "unchanged": 148,
@@ -218,7 +222,7 @@ def test_now_scored_is_not_improved_but_gained():
     markdown = render_diff_markdown(_diff([now_scored]))
 
     assert "e010" not in _section(markdown, "改善")
-    assert "e010" in _section(markdown, "新获得的判定（不算改善）")
+    assert "e010" in _section(markdown, "新获得的判定（不算改善/退化）")
 
 
 def test_added_and_removed_have_their_own_sections():
@@ -289,3 +293,36 @@ def test_run_markdown_old_record_without_embedding_requests_keeps_line_clean():
     # 老 run 没有这个键：整句不出现，而不是显示成 0 或 "—"
     md = render_run_markdown(_record())
     assert "embedding 请求" not in md
+
+
+def test_broken_has_its_own_section_and_not_in_unscored():
+    broken = _change(
+        case_id="e011",
+        kind="unscored",
+        baseline_value=1.0,
+        candidate_value=None,
+        baseline_passed=True,
+        candidate_passed=False,
+        note="now_unscored",
+        broken=True,
+    )
+    markdown = render_diff_markdown(_diff([broken]))
+
+    assert "e011" in _section(markdown, "判定缺失（疑似故障，门禁会拦）")
+    assert "e011" not in _section(markdown, "变为不适用（不算退化）")
+
+
+def test_now_scored_failing_verdict_stays_out_of_regressed_section():
+    gained = _change(
+        case_id="e012",
+        kind="regressed",
+        baseline_value=None,
+        candidate_value=0.2,
+        baseline_passed=False,
+        candidate_passed=False,
+        note="now_scored",
+    )
+    markdown = render_diff_markdown(_diff([gained]))
+
+    assert "e012" not in _section(markdown, "退化")
+    assert "e012" in _section(markdown, "新获得的判定（不算改善/退化）")

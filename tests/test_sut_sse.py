@@ -206,3 +206,28 @@ def test_dump_rejects_wrong_variant_lookup(tmp_dir):
     path = tmp_dir / "http_dump.jsonl"
     write_replay_dump([output], path, variant="http")
     assert ReplaySUT(path, variant="other").run_one(case("e001")).error.startswith("dump 里没有该 case")
+
+
+def test_default_fetch_url_quotes_chunk_id(monkeypatch):
+    from evalrunner import sut_http
+
+    seen: list[str] = []
+
+    class Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            return b'{"url": "https://k8s.io/a"}'
+
+    def fake_urlopen(url, timeout=None):
+        seen.append(url)
+        return Resp()
+
+    monkeypatch.setattr(sut_http.urllib.request, "urlopen", fake_urlopen)
+    sut = sut_http.AskSSESUT("http://127.0.0.1:8017")
+    assert sut._default_fetch_url("../../etc/passwd") == "https://k8s.io/a"
+    assert "/v1/sources/..%2F..%2Fetc%2Fpasswd" in seen[0]

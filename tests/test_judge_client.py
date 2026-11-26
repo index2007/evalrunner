@@ -168,3 +168,16 @@ def test_requests_counter_and_cache_are_exact_under_concurrency(tmp_dir):
     assert client.requests == 8
     assert client.cache.size == 8
     assert JsonlCache(tmp_dir / "judge.jsonl").size == 8
+
+
+def test_backoff_caps_retry_after_by_failing_fast(tmp_dir, monkeypatch):
+    slept: list[float] = []
+    monkeypatch.setattr(judge_module.time, "sleep", lambda seconds: slept.append(seconds))
+    client = make_client(tmp_dir, lambda *a, **k: reply('{"verdict":"correct","reason":"r"}'))
+
+    client._backoff(0, 5.0)
+    assert slept == [5.0]
+
+    with pytest.raises(judge_module.JudgeTransient, match="超过上限"):
+        client._backoff(0, 86400.0)
+    assert slept == [5.0]  # 超限那次没有睡

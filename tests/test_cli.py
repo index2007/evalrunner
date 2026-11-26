@@ -326,3 +326,111 @@ def test_run_with_explicit_missing_env_file_exits_two(ticket_workspace, capsys):
     args[idx + 1] = str(ticket_workspace / "nope.env")
     assert main(args) == 2
     assert "env 文件不存在" in capsys.readouterr().err
+
+
+def _seed_gate_run(
+    db,
+    run_id: str,
+    rows: list[tuple[str, str, float | None, bool, dict]],
+    *,
+    dataset_hash: str = "hash-a",
+    minute: int = 0,
+) -> None:
+    """构造只带分数的 run，供 diff 门禁用例使用；rows = (case_id, scorer, value, passed, detail)。"""
+    from datetime import datetime, timedelta
+
+    from evalrunner.models import RunRecord, Score
+    from evalrunner.runner import RunOutcome
+
+    record = RunRecord(
+        run_id=run_id,
+        created_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC) + timedelta(minutes=minute),
+        sut="fake",
+        git_sha="sha",
+        dataset_hash=dataset_hash,
+        model="m",
+        judge_model="j",
+        temperature=0.0,
+        prompt_version="p",
+        n_cases=len({row[0] for row in rows}),
+    )
+    scores = [
+        Score(case_id=case_id, scorer=scorer, version="v1", value=value, passed=passed, detail=detail)
+        for case_id, scorer, value, passed, detail in rows
+    ]
+    with Store(db) as store:
+        store.save_run(RunOutcome(record=record, outputs=[], scores=scores))
+
+
+def _gate_args(tmp_dir, baseline: str = "base", candidate: str = "cand") -> list[str]:
+    return [
+        "diff",
+        "--db",
+        str(tmp_dir / "gate.db"),
+        "--baseline",
+        baseline,
+        "--candidate",
+        candidate,
+        "--out",
+        str(tmp_dir / "gate-out"),
+        "--fail-on-regression",
+    ]
+
+
+def test_gate_exits_four_when_candidate_scorer_crashed(tmp_dir, capsys):
+    db = tmp_dir / "gate.db"
+    _seed_gate_run(db, "base", [("c1", "llm_judge", 1.0, True, {})])
+    _seed_gate_run(
+        db,
+        "cand",
+        [("c1", "llm_judge", None, False, {"error": "JudgeError: judge HTTP 401"})],
+        minute=1,
+    )
+
+    code = main(_gate_args(tmp_dir))
+    captured = capsys.readouterr()
+    assert code == 4
+    assert "BROKEN c1  llm_judge" in captured.out
+    assert "判定缺失" in captured.err
+
+
+def test_gate_exits_four_on_dataset_mismatch(tmp_dir, capsys):
+    db = tmp_dir / "gate.db"
+    _seed_gate_run(db, "base", [("c1", "kw", 1.0, True, {})], dataset_hash="hash-a")
+    _seed_gate_run(db, "cand", [("c1", "kw", 1.0, True, {})], dataset_hash="hash-b", minute=1)
+
+    code = main(_gate_args(tmp_dir))
+    captured = capsys.readouterr()
+    assert code == 4
+    assert "数据集不同" in captured.err
+
+
+def test_gate_exits_four_when_candidate_dropped_a_scorer(tmp_dir, capsys):
+    db = tmp_dir / "gate.db"
+    _seed_gate_run(
+        db,
+        "base",
+        [("c1", "kw", 1.0, True, {}), ("c1", "llm_judge", 1.0, True, {})],
+    )
+    _seed_gate_run(db, "cand", [("c1", "kw", 1.0, True, {})], minute=1)
+
+    code = main(_gate_args(tmp_dir))
+    captured = capsys.readouterr()
+    assert code == 4
+    assert "消失" in captured.err
+
+
+def test_gate_ignores_newly_scored_failure(tmp_dir):
+    db = tmp_dir / "gate.db"
+    _seed_gate_run(db, "base", [("c1", "llm_judge", None, False, {"applicable": False, "reason": "no_answer_terms"})])
+    _seed_gate_run(db, "cand", [("c1", "llm_judge", 0.2, False, {})], minute=1)
+
+    assert main(_gate_args(tmp_dir)) == 0
+
+
+def test_gate_still_exits_three_on_real_regression(tmp_dir):
+    db = tmp_dir / "gate.db"
+    _seed_gate_run(db, "base", [("c1", "kw", 1.0, True, {})])
+    _seed_gate_run(db, "cand", [("c1", "kw", 0.0, False, {})], minute=1)
+
+    assert main(_gate_args(tmp_dir)) == 3

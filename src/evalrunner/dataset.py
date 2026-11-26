@@ -106,9 +106,16 @@ def write_cases(path: str | Path, cases: Iterable[EvalCase]) -> int:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     rows = sorted(cases, key=lambda c: c.case_id)
-    with path.open("w", encoding="utf-8", newline="\n") as fh:
-        for case in rows:
-            fh.write(case.model_dump_json() + "\n")
+    # 先写同目录临时文件再原子替换：中断时保留旧文件，而不是留半截数据集。
+    tmp_path = path.with_name(path.name + ".tmp")
+    try:
+        with tmp_path.open("w", encoding="utf-8", newline="\n") as fh:
+            for case in rows:
+                fh.write(case.model_dump_json() + "\n")
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    tmp_path.replace(path)
     return len(rows)
 
 

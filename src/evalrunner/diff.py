@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from typing import Literal, NotRequired, TypedDict
 
 from evalrunner.models import RunRecord, Score
@@ -17,6 +16,11 @@ from evalrunner.store import Store
 # 否则边界值会被判成 unchanged。
 VALUE_DELTA = 0.05
 EPS = 1e-9
+
+# 只有这两种 detail 形态算"该有判定却没有"：scorer 抛异常（error）或 SUT 交了空答案
+# （语义 scorer 的 empty_output）。must_abstain / no_answer_terms / no_gold_label 是
+# 真不适用，不在这个集合里。
+BROKEN_REASONS = frozenset({"empty_output"})
 
 Kind = Literal["improved", "regressed", "added", "removed", "unscored"]
 Note = Literal["passed_flip", "value_only", "now_scored", "now_unscored"]
@@ -40,6 +44,9 @@ class Change(TypedDict):
     baseline_passed: bool | None
     candidate_passed: bool | None
     note: Note | None
+    # candidate 侧该有判定却没有（scorer 崩了 / SUT 空输出）。这些条目不算“不适用”，
+    # 报告要单列、门禁要拦住，否则评分体系整段宕机时 CI 会变绿。
+    broken: bool
 
 
 class Summary(TypedDict):
@@ -47,9 +54,13 @@ class Summary(TypedDict):
     n_changes: int
     improved: int
     regressed: int
+    # baseline 侧没有判定、candidate 侧有：新开的口径，既不算改善也不算退化。
+    now_scored: int
+    unscored: int
+    # 判定缺失（疑似故障），与 unscored 互斥。
+    broken: int
     added: int
     removed: int
-    unscored: int
     unchanged: int
 
 
@@ -66,11 +77,28 @@ class DiffResult(TypedDict):
     dataset_mismatch: NotRequired[DatasetMismatch]
 
 
+def _is_broken(score: Score) -> bool:
+    """candidate 侧这条判定是不是“该有分却没有”。
+
+    ``value=None`` 有两种来源，混在一起会让门禁在评分体系宕机时放行：
+    - 真不适用（must_abstain / 无 gold 关键词 / 无 answer_terms）→ 不是故障；
+    - scorer 崩了（``detail.error``）或 SUT 交白卷（``detail.reason == "empty_output"``）→ 是故障。
+    """
+    if score.value is not None:
+        return False
+    detail = score.detail or {}
+    if detail.get("error"):
+        return True
+    return detail.get("reason") in BROKEN_REASONS
+
+
 def diff_runs(store: Store, baseline_id: str, candidate_id: str) -> DiffResult:
     """比较两个 run，返回契约 §2 的 dict。
 
     added/removed 的缺侧 value 与 passed 记 None——报告层要靠它区分"没有这个判定"和
     "判定为 false"，用 False 填会把新增用例算成回归。
+
+    ``broken`` 与 ``unscored`` 互斥：判定缺失不是“不适用”，门禁必须能据此拒绝放行。
     """
     baseline = store.load_run(baseline_id)
     candidate = store.load_run(candidate_id)
@@ -94,15 +122,22 @@ def diff_runs(store: Store, baseline_id: str, candidate_id: str) -> DiffResult:
             else:
                 changes.append(change)
 
-    counts = Counter(change["kind"] for change in changes)
+    broken = [change for change in changes if change["broken"]]
+    scored = [change for change in changes if not change["broken"]]
+    improved = [c for c in scored if c["kind"] == "improved" and c["note"] != "now_scored"]
+    regressed = [c for c in scored if c["kind"] == "regressed" and c["note"] != "now_scored"]
+    newly_scored = [change for change in changes if change["note"] == "now_scored"]
+    unscored = [c for c in scored if c["kind"] == "unscored"]
     summary: Summary = {
         "n_cases": len(_case_ids(baseline) | _case_ids(candidate)),
         "n_changes": len(changes),
-        "improved": counts["improved"],
-        "regressed": counts["regressed"],
-        "added": counts["added"],
-        "removed": counts["removed"],
-        "unscored": counts["unscored"],
+        "improved": len(improved),
+        "regressed": len(regressed),
+        "now_scored": len(newly_scored),
+        "unscored": len(unscored),
+        "broken": len(broken),
+        "added": sum(1 for change in changes if change["kind"] == "added"),
+        "removed": sum(1 for change in changes if change["kind"] == "removed"),
         "unchanged": unchanged,
     }
 
@@ -123,9 +158,9 @@ def diff_runs(store: Store, baseline_id: str, candidate_id: str) -> DiffResult:
 def _compare_scored(pair: Pair, old: Score, new: Score) -> Change | None:
     """两侧都有这一对时判 improved/regressed/unscored；返回 None 表示计入 unchanged。
 
-    优先级：candidate 侧变不适用 > passed 翻转 > 一侧缺 value > value 幅度。
-    candidate 侧 value 变成 None 说明该 scorer 在这个用例上不再适用（如 A.6 拒答口径），
-    既不是改善也不是退化，单列 unscored；否则它会被旧逻辑按 baseline 的 passed 判成 regressed。
+    优先级：candidate 侧变不适用 > baseline 侧没有判定 > passed 翻转 > value 幅度。
+    baseline 侧 value 为 None 说明这条判定是新开的口径（now_scored），既不算改善也不算退化，
+    所以必须排在 passed 翻转之前判——否则“新判定且通过”会被记成 passed_flip。
     """
     old_value, new_value = old.value, new.value
     if new_value is None:
@@ -133,11 +168,12 @@ def _compare_scored(pair: Pair, old: Score, new: Score) -> Change | None:
         if old_value is None:
             return None
         return _change(pair, "unscored", old, new, "now_unscored")
+    if old_value is None:
+        # 新获得的判定：按 candidate 的 passed 记 improved/regressed，但 note 固定 now_scored，
+        # 汇总与门禁都不把它算成改善或退化（报告单列）。
+        return _change(pair, "improved" if new.passed else "regressed", old, new, "now_scored")
     if old.passed != new.passed:
         return _change(pair, "improved" if new.passed else "regressed", old, new, "passed_flip")
-    if old_value is None:
-        # 新增判定（now_scored）沿用既有口径：按 candidate 的 passed 记改善/退化，报告层单列。
-        return _change(pair, "improved" if new.passed else "regressed", old, new, "now_scored")
     delta = new_value - old_value
     if abs(delta) >= VALUE_DELTA - EPS:
         return _change(pair, "improved" if delta > 0 else "regressed", old, new, "value_only")
@@ -173,4 +209,5 @@ def _change(pair: Pair, kind: Kind, old: Score | None, new: Score | None, note: 
         "baseline_passed": old.passed if old is not None else None,
         "candidate_passed": new.passed if new is not None else None,
         "note": note,
+        "broken": new is not None and _is_broken(new),
     }

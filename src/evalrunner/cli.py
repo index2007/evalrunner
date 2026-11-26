@@ -19,7 +19,7 @@ from evalrunner.calibration import (
     threshold_sweep,
 )
 from evalrunner.defaults import DEFAULT_THRESHOLD
-from evalrunner.diff import diff_runs
+from evalrunner.diff import DiffResult, diff_runs
 from evalrunner.env import EnvError
 from evalrunner.models import EvalCase
 from evalrunner.protocol import Scorer
@@ -33,6 +33,9 @@ from evalrunner.sut_jsonl import JsonlReplaySUT
 
 EXIT_NOT_IMPLEMENTED = 2
 EXIT_REGRESSION = 3
+# 4：门禁无法信任这次比较——判定缺失（scorer 崩了 / SUT 空输出），或两次 run 不可比
+# （数据集换了、有判定消失）。它不是“质量退化”，但同样不能放行。
+EXIT_UNRELIABLE = 4
 DEFAULT_ENV_FILE = Path(".secrets/evalrunner.env")
 
 # --scorers 可选值；label_exact 只在显式要求时加入（oncall 的 dump 没有 decision，默认加会让报告多出全是 None 的行）
@@ -275,19 +278,50 @@ def _cmd_diff(args: argparse.Namespace) -> int:
     print(f"baseline: {args.baseline}  ->  candidate: {candidate}{marker}")
     print(
         f"improved={summary['improved']}  regressed={summary['regressed']}  "
-        f"unscored={summary['unscored']}  added={summary['added']}  "
+        f"now_scored={summary.get('now_scored', 0)}  unscored={summary['unscored']}  "
+        f"broken={summary.get('broken', 0)}  added={summary['added']}  "
         f"removed={summary['removed']}  unchanged={summary['unchanged']}"
     )
     for change in result["changes"]:
-        if change["kind"] == "regressed":
+        if change["kind"] == "regressed" and change.get("note") != "now_scored":
             print(
                 f"  REGRESSED {change['case_id']}  {change['scorer']}"
                 f"  {change['baseline_value']} -> {change['candidate_value']}"
             )
+    for change in result["changes"]:
+        if change.get("broken"):
+            print(f"  BROKEN {change['case_id']}  {change['scorer']}  （判定缺失，见报告「判定缺失」一节）")
     print(f"md: {md_path}  json: {json_path}")
-    if args.fail_on_regression and summary["regressed"]:
-        return EXIT_REGRESSION
+
+    if args.fail_on_regression:
+        if summary["regressed"]:
+            return EXIT_REGRESSION
+        blocked = _unreliable_reasons(result)
+        if blocked:
+            for reason in blocked:
+                print(f"error: {reason}", file=sys.stderr)
+            return EXIT_UNRELIABLE
     return 0
+
+
+def _unreliable_reasons(result: DiffResult) -> list[str]:
+    """门禁的第二道判据：这次比较本身是不是可信。
+
+    失真路径比“退化”更隐蔽：scorer 崩了记成不适用、候选少跑了一个 scorer、
+    拿错数据集——它们的 regressed 都可能是 0。
+    """
+    summary = result["summary"]
+    reasons: list[str] = []
+    if summary.get("broken"):
+        reasons.append(f"{summary['broken']} 条判定缺失（scorer 崩溃或 SUT 空输出），不是“不适用”")
+    if summary["removed"]:
+        reasons.append(f"{summary['removed']} 条判定在 candidate 侧消失（少了 scorer 或少了用例）")
+    mismatch = result.get("dataset_mismatch")
+    if mismatch:
+        reasons.append(
+            f"两次运行的数据集不同：{mismatch['baseline_hash'][:12]} → {mismatch['candidate_hash'][:12]}，对比口径已变"
+        )
+    return reasons
 
 
 def _parse_thresholds(raw: str | None) -> list[float]:

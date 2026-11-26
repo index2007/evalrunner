@@ -210,7 +210,9 @@ def render_diff_markdown(diff: Mapping[str, Any], *, candidate_note: str = "") -
         _fmt_int(summary.get("n_changes")),
         _fmt_int(summary.get("improved")),
         _fmt_int(summary.get("regressed")),
+        _fmt_int(summary.get("now_scored")),
         _fmt_int(summary.get("unscored")),
+        _fmt_int(summary.get("broken")),
         _fmt_int(summary.get("added")),
         _fmt_int(summary.get("removed")),
         _fmt_int(summary.get("unchanged")),
@@ -220,24 +222,28 @@ def render_diff_markdown(diff: Mapping[str, Any], *, candidate_note: str = "") -
         "## 结论",
         "",
         table(
-            ["用例数", "变化", "改善", "退化", "不适用", "新增", "消失", "未变"],
+            ["用例数", "变化", "改善", "退化", "新判定", "不适用", "缺失", "新增", "消失", "未变"],
             [summary_row],
         ),
     ]
     if not changes:
         lines += ["", "本次对比无差异"]
 
-    regressed = [change for change in changes if change.get("kind") == "regressed"]
+    broken = [change for change in changes if change.get("broken")]
+    regressed = [
+        change for change in changes if change.get("kind") == "regressed" and change.get("note") != "now_scored"
+    ]
     improved = [change for change in changes if change.get("kind") == "improved" and change.get("note") != "now_scored"]
-    gained = [change for change in changes if change.get("kind") == "improved" and change.get("note") == "now_scored"]
+    gained = [change for change in changes if change.get("note") == "now_scored"]
     added = [change for change in changes if change.get("kind") == "added"]
     removed = [change for change in changes if change.get("kind") == "removed"]
-    unscored = [change for change in changes if change.get("kind") == "unscored"]
+    unscored = [change for change in changes if change.get("kind") == "unscored" and not change.get("broken")]
 
     lines += ["", "## 退化", "", _changestable(regressed)]
     lines += ["", "## 改善", "", _changestable(improved)]
-    lines += ["", "## 新获得的判定（不算改善）", "", _changestable(gained)]
+    lines += ["", "## 新获得的判定（不算改善/退化）", "", _changestable(gained)]
     lines += ["", "## 变为不适用（不算退化）", "", _changestable(unscored)]
+    lines += ["", "## 判定缺失（疑似故障，门禁会拦）", "", _changestable(broken)]
     lines += ["", "## 新增用例", "", _casetable(added)]
     lines += ["", "## 消失用例", "", _casetable(removed)]
 
@@ -247,9 +253,19 @@ def render_diff_markdown(diff: Mapping[str, Any], *, candidate_note: str = "") -
         "",
         "- `passed_flip`：passed 发生翻转；False→True 记为改善，True→False 记为退化。",
         "- `value_only`：passed 未变，value 变化 ≥ 0.05。",
-        "- `now_scored`：一侧 value 为 `—`、另一侧有值；单列为「新获得的判定」，不计入改善。",
-        "- `now_unscored`：candidate 侧 value 变为 `—`（该 scorer 不再适用，如拒答口径调整）；单列为「变为不适用」，不计入退化。",
-        "- 分类顺序：candidate 变不适用 > pass 翻转 > value 幅度 ≥ 0.05。",
+        (
+            "- `now_scored`：baseline 侧 value 为 `—`、candidate 侧有值；单列为「新获得的判定」，"
+            "既不计入改善也不计入退化（新开的口径不能当质量变化）。"
+        ),
+        (
+            "- `now_unscored`：candidate 侧 value 变为 `—` 且不是故障（该 scorer 不再适用，如拒答口径调整）；"
+            "单列为「变为不适用」。"
+        ),
+        (
+            "- `broken`：candidate 侧 value 为 `—` 且带 `detail.error`，或 `detail.reason == empty_output`；"
+            "这是评分体系故障，不是“不适用”，单列且不进 `unscored`。"
+        ),
+        "- 分类顺序：candidate 变不适用 > baseline 无判定 > pass 翻转 > value 幅度 ≥ 0.05。",
     ]
     return "\n".join(lines)
 

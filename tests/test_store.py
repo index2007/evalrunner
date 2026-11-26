@@ -270,3 +270,12 @@ def test_case_columns_stay_aligned(tmp_dir, outcome):
     assert loaded["c0"].error == "err-a" and loaded["c0"].answer.text == "first"
     assert loaded["c1"].latency_ms == 22.5 and loaded["c1"].ttft_ms == 2.5
     assert loaded["c1"].error is None and loaded["c1"].answer.text == "second"
+
+
+def test_save_run_maps_integrity_error_to_run_exists(tmp_dir, outcome):
+    class RacingStore(Store):
+        def _insert_run(self, outcome):  # type: ignore[override]
+            raise sqlite3.IntegrityError("UNIQUE constraint failed: runs.run_id")
+
+    with RacingStore(tmp_dir / "race.db") as store, pytest.raises(RunExistsError, match="run_id 已存在"):
+        store.save_run(outcome)

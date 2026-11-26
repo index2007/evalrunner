@@ -110,9 +110,11 @@ $env:PYTHONPATH = "$PWD\src"
   --model deepseek-flash --temperature 0 --prompt-version 473935d98a7e `
   --db runs\ticket\eval.db --out runs\ticket\v1 --run-id ticket-v1
 
-# 与基线对比：五类变化（改善 / 退化 / 变为不适用 / 新增 / 消失），出 diff.md + diff.json
+# 与基线对比：五类变化（改善 / 退化 / 变为不适用 / 新增 / 消失）
+# + "新获得的判定"（baseline 侧没有判定）与"判定缺失"（scorer 崩了 / SUT 空输出）
 # 不给 --candidate 时会隐式取最新 run，并打警示 + 在报告里标 [隐式]
-# --fail-on-regression 时有退化退出码 3（CI 用），此时必须显式给 --candidate
+# --fail-on-regression：有真退化退 3；判定缺失、candidate 少了 scorer/用例、两次数据集不同退 4
+# （4 不是退化，是"这次比较不可信"，同样不能放行）；两种情况都必须显式给 --candidate
 .\.venv\Scripts\python.exe -m evalrunner diff `
   --baseline <run_id> --candidate <run_id> `
   --out runs/diff.md --fail-on-regression
@@ -239,9 +241,9 @@ runs/      eval.db + run.md/json + diff.md/json（gitignore，一条命令重建
 | 溯源装配 | `src/evalrunner/provenance.py` | 缺 git_sha/model/temperature/prompt_version 直接拒绝；每字段标 measured/declared |
 | Runner | `src/evalrunner/runner.py` | SUT 与打分都受控并发（峰值可测）、异常重试、墙钟补时、scorer 崩溃不毁运行；`totals` 记分段耗时与 `embedding_http_requests`（B.7） |
 | SQLite 三表 | `src/evalrunner/store.py` | 单事务写入、`run_id` 重复拒绝、按 run 查 150 行逐条分数 |
-| baseline diff | `src/evalrunner/diff.py` | 五类变化（改善/退化/不适用/新增/消失）+ `dataset_mismatch` 警告；17 条测试 |
+| baseline diff | `src/evalrunner/diff.py` | 五类变化 + 新获得的判定 + 判定缺失（`broken`）；`dataset_mismatch` 警告；`--fail-on-regression` 退 3/4 |
 | 双格式报告 | `src/evalrunner/report.py` | run/diff 各出 Markdown + JSON；13 条测试；缺键渲染 `—` 不炸 |
-| `diff` 子命令 | `src/evalrunner/cli.py` | `--fail-on-regression` 退 3 且强制显式 `--candidate`；隐式候选打警示并写进报告；`run` 同时落 `eval.db` + `run.md` + `run.json` |
+| `diff` 子命令 | `src/evalrunner/cli.py` | `--fail-on-regression` 退 3（退化）/ 4（判定缺失或比较不可信）且强制显式 `--candidate`；隐式候选打警示并写进报告；`run` 同时落 `eval.db` + `run.md` + `run.json` |
 | 静态门禁 | `pyproject.toml` + `.github/workflows/lint.yml` | `ruff format --check` / `ruff check` / `mypy` / `pytest` 四道门；ruff 从 53 条清到 0，ruff/mypy 配置入库 |
 | 回归门禁 | `.github/workflows/regression.yml` + `datasets/ticket/` | 回放两遍必须 0 退化；故意改坏一条决策必须退 3（断言退出码，不让主分支常态变红） |
 

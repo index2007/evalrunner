@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 import urllib.error
 
@@ -37,6 +38,7 @@ class EmbeddingClient:
         self.max_attempts = max_attempts
         self._post = post or post_json
         self.requests = 0  # 真实 HTTP 次数，报告中用于证明缓存有效
+        self._requests_lock = threading.Lock()  # 与 judge 一致：多线程下 += 会丢增量
 
     def embed_many(self, texts: list[str]) -> list[list[float]]:
         if not texts:
@@ -65,7 +67,8 @@ class EmbeddingClient:
         headers = {"Authorization": "Bearer " + self.api_key, "Content-Type": "application/json"}
         last_error: Exception | None = None
         for attempt in range(1, self.max_attempts + 1):
-            self.requests += 1
+            with self._requests_lock:
+                self.requests += 1
             try:
                 body = self._post(self.base_url + "/embeddings", payload, headers, self.timeout)
             except urllib.error.HTTPError as exc:
@@ -88,6 +91,8 @@ class EmbeddingClient:
             ordered: list[list[float] | None] = [None] * len(texts)
             for index, item in enumerate(data):
                 position = item.get("index", index)
+                if not isinstance(position, int) or not 0 <= position < len(ordered):
+                    raise EmbeddingError(f"embeddings 返回非法 index：{position!r}")
                 ordered[position] = item["embedding"]
             if any(v is None for v in ordered):
                 raise EmbeddingError("embeddings 返回的 index 不完整")

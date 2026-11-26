@@ -127,3 +127,26 @@ def test_ledger_appends_new_ids_only(converted, tmp_dir):
     state = dataset.sync_id_ledger(ledger, [*converted[:10], new_case])
     assert state["added"] == ["e999"]
     assert dataset.read_id_ledger(ledger)[-1] == "e999"
+
+
+def test_write_cases_keeps_old_file_when_render_fails(tmp_dir, monkeypatch):
+    from evalrunner.models import EvalCase, Expected
+
+    path = tmp_dir / "cases.jsonl"
+    path.write_text("old-content\n", encoding="utf-8")
+    cases = [
+        EvalCase(case_id="a", input="x", expected=Expected(keywords=["k"])),
+        EvalCase(case_id="b", input="x", expected=Expected(keywords=["k"])),
+    ]
+
+    def boom(self):
+        raise RuntimeError("序列化失败")
+
+    monkeypatch.setattr(EvalCase, "model_dump_json", boom)
+    import pytest
+
+    with pytest.raises(RuntimeError):
+        dataset.write_cases(path, cases)
+
+    assert path.read_text(encoding="utf-8") == "old-content\n"  # 旧文件没被截断
+    assert not (tmp_dir / "cases.jsonl.tmp").exists()  # 临时文件已清掉

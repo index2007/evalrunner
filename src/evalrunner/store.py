@@ -80,6 +80,14 @@ class Store:
         record = outcome.record
         if self.conn.execute("SELECT 1 FROM runs WHERE run_id = ?", (record.run_id,)).fetchone():
             raise RunExistsError(f"run_id 已存在：{record.run_id}")
+        try:
+            self._insert_run(outcome)
+        except sqlite3.IntegrityError as exc:
+            # SELECT 与 INSERT 不在同一事务，两个进程同时写同一 run_id 时靠主键兜底。
+            raise RunExistsError(f"run_id 已存在：{record.run_id}") from exc
+
+    def _insert_run(self, outcome: RunOutcome) -> None:
+        record = outcome.record
         with self.conn:
             self.conn.execute(
                 """INSERT INTO runs (run_id, created_at, sut, sut_params, git_sha, dataset_hash,

@@ -7,6 +7,8 @@
 
 并发（B.3 第二步）：判分线程池会同时调用 judge。`requests` 计数持锁；
 429/5xx 按 Retry-After 或指数退避（0.5s 起翻倍、上限 8s）等待，抖动 ≤25%，避免 4 个 worker 同步撞限流。
+Retry-After 也设上限：服务端可以合法地回 3600/86400，照单全收会把 worker 挂住几小时；
+超过上限直接放弃本次调用，由上层记成判定缺失。
 """
 
 from __future__ import annotations
@@ -35,6 +37,10 @@ class JudgeTransient(JudgeError):
     def __init__(self, message: str, *, retry_after: float | None = None) -> None:
         super().__init__(message)
         self.retry_after = retry_after
+
+
+# Retry-After 的等待上限：超过就不等，直接让本次调用失败。
+MAX_BACKOFF_S = 30.0
 
 
 def _retry_after(exc: urllib.error.HTTPError) -> float | None:
@@ -139,8 +145,14 @@ class JudgeClient:
         raise JudgeError(str(last_error) if last_error else "judge 调用失败")
 
     def _backoff(self, attempt: int, retry_after: float | None) -> None:
-        """429 优先听服务端的 Retry-After；没给就指数退避 + 抖动，避免 worker 同步撞墙。"""
+        """429 优先听服务端的 Retry-After；没给就指数退避 + 抖动，避免 worker 同步撞墙。
+
+        Retry-After 超过上限时不再等待：服务端说“一小时后再来”，等 30 秒再重试仍然失败，
+        只是把 CLI 挂住。直接抛给上层，让这条 case 记成判定缺失（diff 会拦）。
+        """
         if retry_after is not None:
+            if retry_after > MAX_BACKOFF_S:
+                raise JudgeTransient(f"Retry-After={retry_after:.0f}s 超过上限 {MAX_BACKOFF_S:.0f}s，放弃等待")
             time.sleep(retry_after)
             return
         delay = min(8.0, 0.5 * (2**attempt))
